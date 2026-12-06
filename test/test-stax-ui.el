@@ -1,0 +1,209 @@
+;;; test-stax-ui.el --- Dashboard and ACR picker tests for stax -*- lexical-binding: t; -*-
+
+;;; Code:
+
+(require 'ert)
+(add-to-list 'load-path (file-name-directory (or load-file-name buffer-file-name)))
+(require 'test-helper)
+
+(ert-deftest stax-ui/picker-disambiguates-duplicates-and-navigates ()
+  "Verify ACR picker handles duplicate names and child stack navigation."
+  (stax-test-with-env
+    (let* ((e1 (stax-add-entry stax-test-tree "root" "notes.org"
+                               :annotation "first"))
+           (e2 (stax-add-entry stax-test-tree "root" "notes.org"
+                               :annotation "second"))
+           (child (stax-create-child-stack stax-test-tree "root" "Release"))
+           (e3 (stax-add-entry stax-test-tree (stax-stack-id child) "deploy.sh"
+                               :annotation "run script"))
+           (triples (stax-ui--build-pick-candidates stax-test-tree "root" t))
+           (keys (seq-map #'car triples)))
+      ;; Duplicate names are disambiguated while preserving exact entry IDs.
+      (should (= (length keys) (length (seq-uniq keys))))
+      (should (equal (cddr (nth 0 triples)) (list :entry (stax-entry-id e1))))
+      (should (equal (cddr (nth 1 triples)) (list :entry (stax-entry-id e2))))
+      ;; Simulated pick navigating into child stack and selecting e3.
+      (let ((steps (list (format "> %s" (stax-stack-title child))
+                         "deploy.sh"))
+            (stax-use-unicode-icons nil))
+        (cl-letf (((symbol-function 'completing-read)
+                   (lambda (&rest _args) (pop steps))))
+          (should (equal (stax-ui-pick-entry-id stax-test-tree "root")
+                         (stax-entry-id e3)))
+          (should (equal stax-current-stack-id (stax-stack-id child))))))))
+
+(ert-deftest stax-ui/dashboard-rendering-text-fallback-and-actions ()
+  "Verify dashboard rendering in ASCII mode and keyboard interactions."
+  (stax-test-with-env
+    (let* ((stax-use-unicode-icons nil)
+           (buf-target (stax-test-make-buffer "work.el" "hello"))
+           (child (stax-create-child-stack stax-test-tree "root" "Docs"))
+           (e1 (stax-add-entry stax-test-tree "root" "work.el"
+                               :annotation "fix bug"
+                               :target (stax-capture-target buf-target)))
+           (e2 (stax-add-entry stax-test-tree (stax-stack-id child) "readme.org"
+                               :status 'finished)))
+      (push buf-target stax-test-buffers)
+      (let ((dbuf (stax-dashboard-refresh)))
+        (with-current-buffer dbuf
+          (should (derived-mode-p 'stax-dashboard-mode))
+          (should (string-match-p "work.el" (buffer-string)))
+          (should (string-match-p "\\[ok\\] finished" (buffer-string)))
+          (should (string-match-p "fix bug" (buffer-string)))
+          ;; Attempting to remove a stack line errors cleanly.
+          (goto-char (point-min))
+          (search-forward "Docs")
+          (beginning-of-line)
+          (should-error (stax-dashboard-remove) :type 'user-error)
+          ;; Annotate entry at point.
+          (goto-char (point-min))
+          (search-forward "work.el")
+          (beginning-of-line)
+          (cl-letf (((symbol-function 'read-string)
+                     (lambda (&rest _args) "updated note")))
+            (stax-dashboard-annotate))
+          (should (equal (stax-entry-annotation e1) "updated note"))
+          ;; Remove entry e2 via dashboard.
+          (goto-char (point-min))
+          (search-forward "readme.org")
+          (beginning-of-line)
+          (stax-dashboard-remove)
+          (should-not (stax-get-entry stax-test-tree (stax-entry-id e2)))
+          (should (stax-get-stack stax-test-tree (stax-stack-id child))))))))
+
+(ert-deftest stax-ui/dashboard-collapse-done-child-and-select ()
+  "Verify collapse, done toggle, child creation, up-stack, and select stack."
+  (stax-test-with-env
+    (let* ((buf (stax-test-make-buffer "alpha.el" "alpha"))
+           (e1 (stax-add-entry stax-test-tree "root" "alpha.el"
+                               :target (stax-capture-target buf)))
+           (dbuf (stax-dashboard-refresh)))
+      (push buf stax-test-buffers)
+      (with-current-buffer dbuf
+        (goto-char (point-min))
+        (search-forward "alpha.el")
+        (beginning-of-line)
+        ;; Toggle done hides entry from default view.
+        (stax-dashboard-toggle-done)
+        (should (eq (stax-entry-status e1) 'done))
+        (should-not (string-match-p "alpha.el" (buffer-string)))
+        ;; Create child stack and move up back to root.
+        (cl-letf (((symbol-function 'read-string)
+                   (lambda (&rest _args) "Substack")))
+          (stax-dashboard-create-child))
+        (should-not (equal stax-current-stack-id "root"))
+        (stax-dashboard-up-stack)
+        (should (equal stax-current-stack-id "root"))
+        ;; Toggle collapse hides child stack line.
+        (goto-char (point-min))
+        (search-forward "Root" nil nil 2)
+        (beginning-of-line)
+        (stax-dashboard-toggle-collapse)
+        (should-not (string-match-p "Substack" (buffer-string)))
+        ;; Select stack via mocked completing-read.
+        (cl-letf (((symbol-function 'completing-read)
+                   (lambda (&rest _args) "Root / Substack")))
+          (stax-ui-select-stack stax-test-tree))
+        (should (equal (stax-stack-title
+                        (stax-get-stack stax-test-tree stax-current-stack-id))
+                       "Substack"))
+        ;; Side-window display returns a window cleanly.
+        (save-window-excursion
+          (let ((stax-dashboard-use-side-window nil))
+            (should (windowp (stax-ui-show-dashboard)))))))))
+
+(ert-deftest stax-ui/dashboard-activate-snooze-reminder-and-export ()
+  "Verify dashboard activate, snooze, configure-reminder, and export."
+  (stax-test-with-env
+    (let* ((buf (stax-test-make-buffer "beta.el" "beta"))
+           (cap (expand-file-name "dash-cap.org" stax-test-dir))
+           (e1 (stax-add-entry stax-test-tree "root" "beta.el"
+                               :target (stax-capture-target buf)))
+           (dbuf (stax-dashboard-refresh)))
+      (push buf stax-test-buffers)
+      (with-temp-file cap (insert ""))
+      (with-current-buffer dbuf
+        (goto-char (point-min))
+        (search-forward "beta.el")
+        (beginning-of-line)
+        (cl-letf (((symbol-function 'read-number)
+                   (lambda (&rest _args) 15))
+                  ((symbol-function 'completing-read)
+                   (lambda (&rest _args) "cadence")))
+          (stax-dashboard-snooze)
+          (should (plist-get (stax-entry-reminder e1) :snoozed-until))
+          (stax-dashboard-configure-reminder)
+          (should (= (plist-get (stax-entry-reminder e1) :cadence) 900)))
+        (let ((stax-export-target-spec (list 'file cap)))
+          (save-window-excursion
+            (stax-dashboard-export)
+            (org-capture-finalize)))
+        (should (string-match-p "beta.el"
+                                (with-temp-buffer
+                                  (insert-file-contents cap)
+                                  (buffer-string))))
+        (save-window-excursion
+          (stax-dashboard-activate)
+          (should (eq (current-buffer) buf)))))))
+
+(ert-deftest stax-ui/pick-anywhere-rebind-reorder-and-dispatch-keys ()
+  "Verify cross-stack pick, rebind, reorder, show-done toggle, and dispatch."
+  (stax-test-with-env
+    (let* ((b1 (stax-test-make-buffer "one.el" "1"))
+           (b2 (stax-test-make-buffer "two.el" "2"))
+           (child (stax-create-child-stack stax-test-tree "root" "Sub"))
+           (e1 (stax-add-entry stax-test-tree "root" "one.el"
+                               :target (stax-capture-target b1)))
+           (e2 (stax-add-entry stax-test-tree (stax-stack-id child) "two.el"
+                               :target (stax-capture-target b2)))
+           (hitl-plan-directory (expand-file-name "plans/" stax-test-dir)))
+      (push b1 stax-test-buffers)
+      (push b2 stax-test-buffers)
+      ;; Pick anywhere across stacks.
+      (cl-letf (((symbol-function 'completing-read)
+                 (lambda (&rest _args) "two.el")))
+        (should (equal (stax-ui-pick-anywhere stax-test-tree)
+                       (stax-entry-id e2))))
+      ;; Reorder, toggle show-done, rebind, and export HITL from dashboard.
+      (let ((e3 (stax-add-entry stax-test-tree "root" "three.el"
+                                :target (list :buffer-name "dead" :ephemeral t)
+                                :status 'done))
+            (dbuf (stax-dashboard-refresh)))
+        (with-current-buffer dbuf
+          (stax-dashboard-toggle-show-done)
+          (should stax-dashboard-show-done)
+          (should (string-match-p "three.el" (buffer-string)))
+          (goto-char (point-min))
+          (search-forward "three.el")
+          (beginning-of-line)
+          (stax-dashboard-move-up)
+          (should (equal (car (stax-stack-entry-ids
+                               (stax-get-stack stax-test-tree "root")))
+                         (stax-entry-id e3)))
+          (stax-dashboard-move-down)
+          (goto-char (point-min))
+          (search-forward "three.el")
+          (beginning-of-line)
+          (cl-letf (((symbol-function 'completing-read)
+                     (lambda (&rest _args) "two.el")))
+            (stax-dashboard-rebind))
+          (should (equal (stax-entry-label e3) "two.el"))
+          (save-window-excursion
+            (let ((plan (stax-dashboard-export-hitl)))
+              (should (hitl-plan-p plan))))
+          (stax-dashboard-toggle-show-done))
+        ;; Verify transient command is defined and has unique suffix keys.
+        (should (get 'stax-dispatch 'transient--layout))
+        (let* ((layout (get 'stax-dispatch 'transient--layout))
+               (cols (aref (car (aref layout 2)) 2))
+               (keys (seq-mapcat
+                      (lambda (col)
+                        (seq-map (lambda (s) (plist-get (cdr s) :key))
+                                 (aref col 2)))
+                      cols)))
+          (should (= (length keys) 15))
+          (should (= (length keys) (length (seq-uniq keys))))
+          (ignore e1))))))
+
+(provide 'test-stax-ui)
+;;; test-stax-ui.el ends here
