@@ -1,0 +1,8 @@
+*.elc
+*-autoloads.el
+.deps/
+*~
+#*#
+build/
+coverage/
+.projectile-cache.eld
