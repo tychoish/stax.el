@@ -39,6 +39,7 @@
   :group 'convenience
   :prefix "stax-")
 
+(require 'stax-global)
 (require 'stax-model)
 (require 'stax-store)
 (require 'stax-reminders)
@@ -183,24 +184,6 @@ With `\\[universal-argument]', also prompts for STACK-ID (defaults to
 
 ;;;###autoload
 (defalias 'stax-export #'stax-export-capture)
-
-;;;###autoload
-(defvar stax-command-map
-  (let ((m (make-sparse-keymap)))
-    (keymap-set m "a" #'stax-add-current)
-    (keymap-set m "p" #'stax-pick)
-    (keymap-set m "f" #'stax-pick-anywhere)
-    (keymap-set m "d" #'stax-dashboard)
-    (keymap-set m "c" #'stax-create-stack)
-    (keymap-set m "s" #'stax-select-stack)
-    (keymap-set m "n" #'stax-annotate)
-    (keymap-set m "r" #'stax-remove)
-    (keymap-set m "e" #'stax-export-capture)
-    (keymap-set m "h" #'stax-export-hitl-plan)
-    (keymap-set m "m" #'stax-mode)
-    (keymap-set m "?" #'stax-dispatch)
-    m)
-  "Prefix keymap for stax commands.")
 
 ;;;###autoload
 (define-minor-mode stax-mode
