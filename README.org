@@ -136,23 +136,32 @@ configured completion adapters without the global keymap wrapper.
 
 - ~stax-state-file~: Explicit state file path.  When nil, uses
   ~sprite-state-path~ when available or ~locate-user-emacs-file~.
+
 - ~stax-global-eager-activate~: When non-nil, ~stax-global-mode~ loads
   ~stax~ and enables ~stax-mode~ immediately; when nil (default), waits
   until the first stax command runs.
+
 - ~stax-global-managed-settings~: Alist of ~(SYMBOL . VALUE)~ defaults
   applied when ~stax-global-mode~ is enabled and restored when disabled.
+
 - ~stax-global-integrate-cmdr~: Register commands and dashboard cycle
   group with ~cmdr~ when loaded.
+
 - ~stax-global-register-mcp~: Register the ~stax~ MCPkit service when
   ~mcpkit~ is loaded.
+
 - ~stax-auto-persist~: Automatically load saved state on first use and
   schedule idle-debounced atomic writes.
+
 - ~stax-attention-save-threshold~: Minimum seconds between attention
   timestamps before scheduling a disk save.
+
 - ~stax-quiet-hours~ / ~stax-quiet-predicate~: Suppress reminder
   delivery during quiet hours.
+
 - ~stax-use-unicode-icons~ / ~stax-use-nerd-icons~: Control compact
   dashboard status markers; plain ASCII markers are always supported.
+
 - ~stax-enable-agent-turn-adapter~: Disabled by default so individual
   agent turns are not conflated with whole queued tasks.
 
@@ -168,14 +177,18 @@ configured completion adapters without the global keymap wrapper.
 
 - ~stax-add-current~: Add the current buffer and point to the active
   stack (Root by default; use =C-u= to select another stack).
+
 - ~stax-create-stack~: Create a child stack under the active stack.
   Child stacks are permanent structural members of their parent so
   sub-stacks cannot be orphaned.
+
 - ~stax-pick~ / ~stax-pick-anywhere~: Pick an entry in the current stack
   (stepping into child stacks without flattening) or search across all
   stacks grouped by path via ~annotated-completing-read~.
+
 - ~stax-dispatch~: Transient dispatch menu bound to =?= in
   ~stax-command-map~ and the dashboard.
+
 - ~stax-dashboard~: Open the compact =*stax*= tree buffer (=RET= visit,
   =a= annotate, =b= rebind, =d= remove entry, =x= toggle done, =v=
   toggle done visibility, =c= child stack, =s= select stack, =u=/=^=
@@ -266,24 +279,24 @@ source stacks.
 :CUSTOM_ID: api-reference
 :END:
 
-| Symbol | Kind | Purpose |
-|--------+------+---------|
-| [[#curating-stacks-and-entries][~stax-add-current~]] | Command | Add current buffer and place to stack |
-| [[#curating-stacks-and-entries][~stax-pick~]] | Command | Pick and restore an entry via ACR |
-| [[#curating-stacks-and-entries][~stax-pick-anywhere~]] | Command | Pick an entry across all stacks |
-| [[#curating-stacks-and-entries][~stax-dashboard~]] | Command | Open the compact =*stax*= dashboard |
-| [[#curating-stacks-and-entries][~stax-dispatch~]] | Transient | Open the transient dispatch menu |
-| [[#curating-stacks-and-entries][~stax-create-stack~]] | Command | Create a permanently attached child stack |
-| [[#curating-stacks-and-entries][~stax-select-stack~]] | Command | Select active stack context |
-| [[#curating-stacks-and-entries][~stax-annotate~]] | Command | Edit an entry annotation |
-| [[#curating-stacks-and-entries][~stax-remove~]] | Command | Remove an entry by ID |
-| [[#persistence-recovery-and-org-export][~stax-export-capture~]] | Command | Export stack subtree as Org capture draft |
-| [[#hitl-plans-and-agent-integrations][~stax-export-hitl-plan~]] | Command | Stage a stack as a resumable HITL plan |
-| [[#hitl-plans-and-agent-integrations][~stax-mcp-start~]] | Command | Start the ~stax~ MCPkit service |
-| [[#configuration][~stax-global-mode~]] | Global mode | Install =C-c x= keymap, settings, and wiring |
-| [[#configuration][~stax-mode~]] | Minor mode | Enable attention, reminders, and adapters |
-| [[#completion-adapters-and-builder-alerts][~stax-record-completion~]] | Function | Record a deduplicated completion event |
-| [[#completion-adapters-and-builder-alerts][~stax-register-completion-provider~]] | Function | Register an external completion provider |
+| Symbol                              | Kind        | Purpose                                      |
+|-------------------------------------+-------------+----------------------------------------------|
+| [[#curating-stacks-and-entries][~stax-add-current~]]                  | Command     | Add current buffer and place to stack        |
+| [[#curating-stacks-and-entries][~stax-pick~]]                         | Command     | Pick and restore an entry via ACR            |
+| [[#curating-stacks-and-entries][~stax-pick-anywhere~]]                | Command     | Pick an entry across all stacks              |
+| [[#curating-stacks-and-entries][~stax-dashboard~]]                    | Command     | Open the compact =*stax*= dashboard          |
+| [[#curating-stacks-and-entries][~stax-dispatch~]]                     | Transient   | Open the transient dispatch menu             |
+| [[#curating-stacks-and-entries][~stax-create-stack~]]                 | Command     | Create a permanently attached child stack    |
+| [[#curating-stacks-and-entries][~stax-select-stack~]]                 | Command     | Select active stack context                  |
+| [[#curating-stacks-and-entries][~stax-annotate~]]                     | Command     | Edit an entry annotation                     |
+| [[#curating-stacks-and-entries][~stax-remove~]]                       | Command     | Remove an entry by ID                        |
+| [[#persistence-recovery-and-org-export][~stax-export-capture~]]               | Command     | Export stack subtree as Org capture draft    |
+| [[#hitl-plans-and-agent-integrations][~stax-export-hitl-plan~]]             | Command     | Stage a stack as a resumable HITL plan       |
+| [[#hitl-plans-and-agent-integrations][~stax-mcp-start~]]                    | Command     | Start the ~stax~ MCPkit service              |
+| [[#configuration][~stax-global-mode~]]                  | Global mode | Install =C-c x= keymap, settings, and wiring |
+| [[#configuration][~stax-mode~]]                         | Minor mode  | Enable attention, reminders, and adapters    |
+| [[#completion-adapters-and-builder-alerts][~stax-record-completion~]]            | Function    | Record a deduplicated completion event       |
+| [[#completion-adapters-and-builder-alerts][~stax-register-completion-provider~]] | Function    | Register an external completion provider     |
 
 * License
 :PROPERTIES:
