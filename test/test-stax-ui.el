@@ -192,18 +192,32 @@
             (let ((plan (stax-dashboard-export-hitl)))
               (should (hitl-plan-p plan))))
           (stax-dashboard-toggle-show-done))
-        ;; Verify transient command is defined and has unique suffix keys.
+        ;; Verify transient command is defined and has unique suffix keys
+        ;; across both transient v1 (Emacs 30) and v2 (Emacs 31+) layouts.
         (should (get 'stax-dispatch 'transient--layout))
-        (let* ((layout (get 'stax-dispatch 'transient--layout))
-               (cols (aref (car (aref layout 2)) 2))
-               (keys (seq-mapcat
-                      (lambda (col)
-                        (seq-map (lambda (s) (plist-get (cdr s) :key))
-                                 (aref col 2)))
-                      cols)))
-          (should (= (length keys) 15))
-          (should (= (length keys) (length (seq-uniq keys))))
-          (ignore e1))))))
+        (cl-labels ((collect-keys (node)
+                      (cond
+                       ((vectorp node)
+                        (seq-mapcat #'collect-keys (append node nil)))
+                       ((and (consp node) (eq (car node) 'transient-suffix))
+                        (list (plist-get (cdr node) :key)))
+                       ((and (consp node)
+                             (integerp (car node))
+                             (consp (cdr node))
+                             (eq (cadr node) 'transient-suffix))
+                        (list (plist-get (cddr node) :key)))
+                       ((proper-list-p node)
+                        (seq-mapcat #'collect-keys node))
+                       (t nil))))
+          (let ((keys (collect-keys (get 'stax-dispatch 'transient--layout)))
+                (v1-sample '([1 transient-columns nil
+                                ([1 transient-column (:description "G")
+                                    ((1 transient-suffix :key "a" :command foo)
+                                     (1 transient-suffix :key "b" :command bar))])])))
+            (should (= (length keys) 15))
+            (should (= (length keys) (length (seq-uniq keys))))
+            (should (equal (collect-keys v1-sample) '("a" "b")))))
+        (ignore e1)))))
 
 (provide 'test-stax-ui)
 ;;; test-stax-ui.el ends here

@@ -314,36 +314,35 @@ summary notification to suppress post-sleep bursts.
 Returns a list of delivered plists `(:entry-id ID :reasons LIST :message STR)'."
   (let* ((ts (or now (stax-now)))
          (activity (funcall stax-activity-provider-function)))
-    (when-let* ((_ (not (eq activity 'asleep)))
-                (_ (not (stax-quiet-p ts)))
-                (candidates
-                 (thread-last (stax-tree-all-entries tree)
-                              (seq-map (lambda (entry)
-                                         (when-let* ((reasons (stax--entry-due-reasons entry ts)))
-                                           (cons entry reasons))))
-                              (seq-filter #'identity))))
-      (if (and wake (> (length candidates) 1))
-          (stax--deliver-wake-summary tree candidates ts)
-        (let ((delivered nil))
-          (seq-do
-           (lambda (pair)
-             (when-let* ((eid (stax-entry-id (car pair)))
-                         (live-entry (stax-get-entry tree eid))
-                         (reasons (stax--entry-due-reasons live-entry ts)))
-               (let ((msg (stax--format-reminder-message
-                           tree live-entry reasons ts))
-                     (sev (if (eq (stax-entry-status live-entry) 'failed)
-                              'high
-                            'normal)))
-                 (stax--record-delivery live-entry reasons ts)
-                 (funcall stax-notify-function live-entry (car reasons) msg
-                          :title "stax" :severity sev)
-                 (push (list :entry-id eid :reasons reasons :message msg)
-                       delivered))))
-           candidates)
-          (when delivered
-            (stax-request-save))
-          (nreverse delivered))))))
+    (unless (or (eq activity 'asleep) (stax-quiet-p ts))
+      (when-let* ((candidates
+                   (thread-last (stax-tree-all-entries tree)
+                                (seq-map (lambda (entry)
+                                           (when-let* ((reasons (stax--entry-due-reasons entry ts)))
+                                             (cons entry reasons))))
+                                (seq-filter #'identity))))
+        (if (and wake (> (length candidates) 1))
+            (stax--deliver-wake-summary tree candidates ts)
+          (let ((delivered nil))
+            (seq-do
+             (lambda (pair)
+               (when-let* ((eid (stax-entry-id (car pair)))
+                           (live-entry (stax-get-entry tree eid))
+                           (reasons (stax--entry-due-reasons live-entry ts)))
+                 (let ((msg (stax--format-reminder-message
+                             tree live-entry reasons ts))
+                       (sev (if (eq (stax-entry-status live-entry) 'failed)
+                                'high
+                              'normal)))
+                   (stax--record-delivery live-entry reasons ts)
+                   (funcall stax-notify-function live-entry (car reasons) msg
+                            :title "stax" :severity sev)
+                   (push (list :entry-id eid :reasons reasons :message msg)
+                         delivered))))
+             candidates)
+            (when delivered
+              (stax-request-save))
+            (nreverse delivered)))))))
 
 (defun stax--on-reminder-tick ()
   "Periodic timer callback evaluating reminders for the active tree."

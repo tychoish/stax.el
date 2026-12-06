@@ -463,8 +463,8 @@ Unless INCLUDE-DONE is non-nil, entries with status `done' are omitted."
   (when-let* ((buf (if (bufferp buffer)
                        buffer
                      (get-buffer buffer)))
-              (_ (buffer-live-p buf))
-              (target (stax-entry-target entry)))
+              (target (and (buffer-live-p buf)
+                           (stax-entry-target entry))))
     (let* ((buf-name (buffer-name buf))
            (buf-file (buffer-file-name buf))
            (t-buf (plist-get target :buffer-name))

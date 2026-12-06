@@ -222,10 +222,10 @@ Updates point, buffer name, file, and bookmark when available."
 
 (defun stax--restore-via-mailx (target)
   "Restore a mailx/mu4e buffer from TARGET, returning buffer or nil."
-  (when-let* ((ctx (plist-get target :mailx-context))
-              (msgid (plist-get target :mailx-msgid))
-              (_ (fboundp 'mailx-ensure-context))
-              (_ (fboundp 'mu4e-view-message-with-message-id)))
+  (when-let* ((ctx (and (fboundp 'mailx-ensure-context)
+                        (fboundp 'mu4e-view-message-with-message-id)
+                        (plist-get target :mailx-context)))
+              (msgid (plist-get target :mailx-msgid)))
     (condition-case err
         (save-window-excursion
           (mailx-ensure-context ctx)
@@ -237,8 +237,8 @@ Updates point, buffer name, file, and bookmark when available."
 
 (defun stax--restore-via-org-id (target)
   "Restore an Org buffer and point via `:org-id' in TARGET, or nil."
-  (when-let* ((id (plist-get target :org-id))
-              (_ (fboundp 'org-id-find))
+  (when-let* ((id (and (fboundp 'org-id-find)
+                       (plist-get target :org-id)))
               (marker (ignore-errors (org-id-find id 'marker))))
     (when (marker-buffer marker)
       (list :buffer (marker-buffer marker)
