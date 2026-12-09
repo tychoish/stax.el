@@ -25,7 +25,7 @@
 ;; Lightweight global wiring, keymaps, managed settings, hooks, and
 ;; optional ecosystem integrations (`cmdr' and `mcpkit') for `stax'.
 ;; Enabling `stax-global-mode' installs `stax-global-mode-map' under
-;; `C-c x' without forcing eager loads unless configured, and activates
+;; `C-c ;' without forcing eager loads unless configured, and activates
 ;; `stax-mode' cleanly once `stax' initializes.  Loading this library
 ;; alone performs no global side effects.
 
@@ -105,7 +105,7 @@ is disabled."
 ;;;###autoload
 (defvar-keymap stax-global-mode-map
   :doc "Keymap active when `stax-global-mode' is enabled."
-  "C-c x" (cons "stax" stax-command-map))
+  "C-c ;" (cons "stax" stax-command-map))
 
 (defconst stax-global--trigger-commands
   '(stax-add-current

@@ -101,7 +101,7 @@ git clone https://github.com/tychoish/stax.el ~/.emacs.d/site-lisp/stax.el
 :END:
 
 Loading =stax= or =stax-global= has no global side effects.  Enable
-~stax-global-mode~ to bind =C-c x= globally to ~stax-command-map~, apply
+~stax-global-mode~ to bind =C-c ;= globally to ~stax-command-map~, apply
 ~stax-global-managed-settings~, defer heavy loading until first command
 use (unless ~stax-global-eager-activate~ is non-nil), activate
 ~stax-mode~ automatically, and wire optional ~cmdr~ and ~mcpkit~
@@ -293,7 +293,7 @@ source stacks.
 | [[#persistence-recovery-and-org-export][~stax-export-capture~]]               | Command     | Export stack subtree as Org capture draft    |
 | [[#hitl-plans-and-agent-integrations][~stax-export-hitl-plan~]]             | Command     | Stage a stack as a resumable HITL plan       |
 | [[#hitl-plans-and-agent-integrations][~stax-mcp-start~]]                    | Command     | Start the ~stax~ MCPkit service              |
-| [[#configuration][~stax-global-mode~]]                  | Global mode | Install =C-c x= keymap, settings, and wiring |
+| [[#configuration][~stax-global-mode~]]                  | Global mode | Install =C-c ;= keymap, settings, and wiring |
 | [[#configuration][~stax-mode~]]                         | Minor mode  | Enable attention, reminders, and adapters    |
 | [[#completion-adapters-and-builder-alerts][~stax-record-completion~]]            | Function    | Record a deduplicated completion event       |
 | [[#completion-adapters-and-builder-alerts][~stax-register-completion-provider~]] | Function    | Register an external completion provider     |

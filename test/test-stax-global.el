@@ -10,14 +10,15 @@
 (defvar stax-global-test--sample 'initial)
 
 (ert-deftest stax-global/load-purity-and-keymaps ()
-  "Verify `stax-global' defines `C-c x' keymaps without global side effects."
+  "Verify `stax-global' defines `C-c ;' keymaps without global side effects."
   (should-not (bound-and-true-p stax-global-mode))
   (should-not (memq #'stax-global--on-after-load after-load-functions))
-  (should (eq (keymap-lookup stax-global-mode-map "C-c x a") #'stax-add-current))
-  (should (eq (keymap-lookup stax-global-mode-map "C-c x p") #'stax-pick))
-  (should (eq (keymap-lookup stax-global-mode-map "C-c x f") #'stax-pick-anywhere))
-  (should (eq (keymap-lookup stax-global-mode-map "C-c x d") #'stax-dashboard))
-  (should (eq (keymap-lookup stax-global-mode-map "C-c x ?") #'stax-dispatch)))
+  (should-not (keymap-lookup stax-global-mode-map "C-c x"))
+  (should (eq (keymap-lookup stax-global-mode-map "C-c ; a") #'stax-add-current))
+  (should (eq (keymap-lookup stax-global-mode-map "C-c ; p") #'stax-pick))
+  (should (eq (keymap-lookup stax-global-mode-map "C-c ; f") #'stax-pick-anywhere))
+  (should (eq (keymap-lookup stax-global-mode-map "C-c ; d") #'stax-dashboard))
+  (should (eq (keymap-lookup stax-global-mode-map "C-c ; ?") #'stax-dispatch)))
 
 (ert-deftest stax-global/deferred-activation-and-teardown ()
   "Verify deferred trigger setup, command activation, and clean disable."
