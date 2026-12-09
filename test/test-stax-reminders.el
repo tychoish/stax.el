@@ -200,5 +200,23 @@
       (stax-disable-reminders)
       (should-not (memq #'stax--on-kill-emacs kill-emacs-hook)))))
 
+(ert-deftest stax-reminders/window-hooks-do-not-signal-quit ()
+  "Window attention hooks inhibit quit so pending `quit-flag' stays deferred."
+  (stax-test-with-env
+    (let ((stax--tree stax-test-tree)
+          (inhibit-quit t))
+      (cl-letf (((symbol-function 'stax--record-window-buffer-attention)
+                 (lambda (_buf)
+                   (setq quit-flag t)
+                   (eval '(progn nil)))))
+        (let ((inhibit-quit nil))
+          (stax--on-window-buffer-change (selected-window)))
+        (should quit-flag)
+        (setq quit-flag nil)
+        (let ((inhibit-quit nil))
+          (stax--on-window-selection-change (selected-frame)))
+        (should quit-flag)
+        (setq quit-flag nil)))))
+
 (provide 'test-stax-reminders)
 ;;; test-stax-reminders.el ends here

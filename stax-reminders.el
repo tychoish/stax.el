@@ -388,13 +388,15 @@ Returns a list of delivered plists `(:entry-id ID :reasons LIST :message STR)'."
 
 (defun stax--on-window-selection-change (_frame)
   "Track `selected-window' focus changes for attention updates."
-  (when-let* ((win (selected-window))
-              (buf (window-buffer win)))
-    (stax--record-window-buffer-attention buf)))
+  (let ((inhibit-quit t))
+    (when-let* ((win (selected-window))
+                (buf (window-buffer win)))
+      (stax--record-window-buffer-attention buf))))
 
 (defun stax--on-window-buffer-change (frame-or-win)
   "Track buffer switches inside the selected window for FRAME-OR-WIN."
-  (let ((win (if (windowp frame-or-win)
+  (let ((inhibit-quit t)
+        (win (if (windowp frame-or-win)
                  frame-or-win
                (frame-selected-window frame-or-win))))
     (when (and (window-live-p win)
