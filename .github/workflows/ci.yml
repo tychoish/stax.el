@@ -32,6 +32,7 @@ jobs:
         uses: tychoish/elisp-ci/lint@main
         with:
           elpaish: true
+          cache: "true"
           package-lint-main-file: "stax.el"
           target-files: "*.el"
           linters: "byte-compile checkdoc package-lint relint"
@@ -41,11 +42,13 @@ jobs:
         uses: tychoish/elisp-ci@main
         with:
           elpaish: true
+          cache: "true"
 
       - name: Measure Code Coverage
         uses: tychoish/elisp-ci/coverage@main
         with:
           elpaish: true
+          cache: "true"
           report-format: "lcov"
           output-file: "coverage/lcov.info"
 
