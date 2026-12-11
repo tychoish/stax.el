@@ -146,6 +146,12 @@ configured completion adapters without the global keymap wrapper.
 
 - ~stax-global-managed-settings~: Alist of ~(SYMBOL . VALUE)~ defaults
   applied when ~stax-global-mode~ is enabled and restored when disabled.
+  Defaults to ~((popper-reference-buffers . (stax-dashboard-mode)))~.
+
+- ~stax-global-merge-settings~: List of symbols in
+  ~stax-global-managed-settings~ (by default
+  ~(popper-reference-buffers)~) whose items are merged via ~add-to-list~
+  instead of replacing existing entries, and removed cleanly on disable.
 
 - ~stax-global-integrate-cmdr~: Register commands and dashboard cycle
   group with ~cmdr~ when loaded.

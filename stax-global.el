@@ -78,11 +78,23 @@ command runs or the `stax' feature loads."
   :type 'boolean
   :group 'stax)
 
-(defcustom stax-global-managed-settings nil
+(defcustom stax-global-managed-settings
+  '((popper-reference-buffers . (stax-dashboard-mode)))
   "Alist of `(SYMBOL . VALUE)' defaults installed by `stax-global-mode'.
 Previous default values are recorded and restored when `stax-global-mode'
-is disabled."
+is disabled.  Variables listed in `stax-global-merge-settings' merge
+their items via `add-to-list' instead of overwriting."
   :type '(alist :key-type symbol :value-type sexp)
+  :group 'stax)
+
+(defcustom stax-global-merge-settings
+  '(popper-reference-buffers)
+  "Variables whose managed values merge into the existing list.
+Each symbol here is also listed in `stax-global-managed-settings',
+but instead of replacing the current value, enabling `stax-global-mode'
+adds each managed item via `add-to-list' and removes only added items
+when disabled."
+  :type '(repeat symbol)
   :group 'stax)
 
 ;;;###autoload
@@ -130,7 +142,7 @@ is disabled."
   "Non-nil once `stax-global-mode' has activated core `stax'.")
 
 (defvar stax-global--saved-settings nil
-  "Alist of `(SYMBOL BOUNDP . VALUE)' saved before applying settings.")
+  "Saved state entries recorded before `stax-global-mode' applied settings.")
 
 (defvar stax-global--cmdr-registered nil
   "Non-nil once `cmdr' commands have been registered for `stax'.")
@@ -144,29 +156,59 @@ is disabled."
 (defun stax-global--apply-settings ()
   "Save current defaults and apply `stax-global-managed-settings'."
   (unless stax-global--saved-settings
-    (seq-do (lambda (pair)
-              (let ((sym (car pair)))
-                (push (cons sym (if (default-boundp sym)
-                                    (cons t (default-value sym))
-                                  (cons nil nil)))
-                      stax-global--saved-settings)
-                (set-default sym (cdr pair))))
-            stax-global-managed-settings)))
+    (seq-do
+     (lambda (pair)
+       (let ((sym (car pair))
+             (val (cdr pair)))
+         (if (memq sym stax-global-merge-settings)
+             (let* ((was-bound (boundp sym))
+                    (cur (when was-bound (symbol-value sym)))
+                    (items (if (listp val) val (list val)))
+                    (added nil))
+               (when (and items (or (not was-bound) (listp cur)))
+                 (unless was-bound
+                   (set-default sym nil))
+                 (seq-do (lambda (item)
+                           (unless (member item (symbol-value sym))
+                             (push item added)
+                             (add-to-list sym item)))
+                         items)
+                 (push (list :merge sym was-bound (nreverse added))
+                       stax-global--saved-settings)))
+           (push (list :set sym (default-boundp sym)
+                       (when (default-boundp sym) (default-value sym)))
+                 stax-global--saved-settings)
+           (set-default sym val))))
+     stax-global-managed-settings)))
 
 (defun stax-global--restore-settings ()
   "Restore defaults recorded before `stax-global-mode' applied settings."
-  (seq-do (lambda (entry)
-            (let ((sym (car entry))
-                  (bound (cadr entry))
-                  (val (cddr entry)))
-              (cond
-               (bound
-                (set-default sym val))
-               ((custom-variable-p sym)
-                (custom-reevaluate-setting sym))
-               (t
-                (makunbound sym)))))
-          stax-global--saved-settings)
+  (seq-do
+   (lambda (entry)
+     (pcase entry
+       (`(:merge ,sym ,was-bound ,added)
+        (when (and (or added (not was-bound))
+                   (boundp sym)
+                   (listp (symbol-value sym)))
+          (let ((remaining (seq-remove (lambda (item) (member item added))
+                                       (symbol-value sym))))
+            (cond
+             ((and (not was-bound) (null remaining)
+                   (not (custom-variable-p sym)))
+              (makunbound sym))
+             ((and (not was-bound) (null remaining) (custom-variable-p sym))
+              (custom-reevaluate-setting sym))
+             (t
+              (set sym remaining))))))
+       (`(:set ,sym ,bound ,val)
+        (cond
+         (bound
+          (set-default sym val))
+         ((custom-variable-p sym)
+          (custom-reevaluate-setting sym))
+         (t
+          (makunbound sym))))))
+   stax-global--saved-settings)
   (setq stax-global--saved-settings nil))
 
 (defun stax-global--sync-cmdr ()

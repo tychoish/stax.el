@@ -8,6 +8,7 @@
 (require 'test-helper)
 
 (defvar stax-global-test--sample 'initial)
+(defvar popper-reference-buffers)
 
 (ert-deftest stax-global/load-purity-and-keymaps ()
   "Verify `stax-global' defines `C-c ;' keymaps without global side effects."
@@ -111,6 +112,61 @@
               (should (= 1 mcp-calls)))
           (when (bound-and-true-p stax-global-mode)
             (stax-global-mode -1)))))))
+
+(ert-deftest stax-global/merge-settings-popper-and-restore ()
+  "Verify `stax-global-merge-settings' merges and restores cleanly."
+  (stax-test-with-env
+    (let ((stax-global-eager-activate t)
+          (stax-global-integrate-cmdr nil)
+          (stax-global-register-mcp nil))
+      ;; 1. Default setting merges `stax-dashboard-mode' into existing list
+      ;;    and removes only what `stax' added, keeping external additions.
+      (let ((popper-reference-buffers '(help-mode)))
+        (unwind-protect
+            (progn
+              (stax-global-mode 1)
+              (should (equal popper-reference-buffers
+                             '(stax-dashboard-mode help-mode)))
+              (add-to-list 'popper-reference-buffers 'orgx-capture-shell-mode)
+              (stax-global-mode -1)
+              (should (equal popper-reference-buffers
+                             '(orgx-capture-shell-mode help-mode))))
+          (when (bound-and-true-p stax-global-mode)
+            (stax-global-mode -1))))
+      ;; 2. Pre-existing `stax-dashboard-mode' is preserved on disable.
+      (let ((popper-reference-buffers '(stax-dashboard-mode help-mode)))
+        (unwind-protect
+            (progn
+              (stax-global-mode 1)
+              (should (equal popper-reference-buffers
+                             '(stax-dashboard-mode help-mode)))
+              (stax-global-mode -1)
+              (should (equal popper-reference-buffers
+                             '(stax-dashboard-mode help-mode))))
+          (when (bound-and-true-p stax-global-mode)
+            (stax-global-mode -1))))
+      ;; 3. Previously unbound merge variable becomes unbound again unless
+      ;;    external entries were added while enabled.
+      (let ((stax-global-managed-settings
+             '((stax-global-test--merge-unbound . (alpha beta)))))
+        (let ((stax-global-merge-settings '(stax-global-test--merge-unbound)))
+          (makunbound 'stax-global-test--merge-unbound)
+          (unwind-protect
+              (progn
+                (stax-global-mode 1)
+                (should (equal (symbol-value 'stax-global-test--merge-unbound)
+                               '(beta alpha)))
+                (stax-global-mode -1)
+                (should-not (boundp 'stax-global-test--merge-unbound))
+                ;; With an external entry added while active, keep it on disable.
+                (stax-global-mode 1)
+                (add-to-list 'stax-global-test--merge-unbound 'external)
+                (stax-global-mode -1)
+                (should (equal (symbol-value 'stax-global-test--merge-unbound)
+                               '(external))))
+            (when (bound-and-true-p stax-global-mode)
+              (stax-global-mode -1))
+            (makunbound 'stax-global-test--merge-unbound)))))))
 
 (provide 'test-stax-global)
 ;;; test-stax-global.el ends here
