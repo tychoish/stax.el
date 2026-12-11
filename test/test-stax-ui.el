@@ -230,7 +230,7 @@
                                      (1 transient-suffix (:key "b" :command bar)))])])))
             (should (= (length keys) 16))
             (should (= (length keys) (length (seq-uniq keys))))
-            (should (member "S" keys))
+            (should (member "l" keys))
             (should (equal (collect-keys v1-sample) '("a" "b")))))
         (ignore e1)))))
 
@@ -241,7 +241,7 @@
           (stax-dashboard-side 'right)
           (buf (stax-test-make-buffer "side.el" "side")))
       (push buf stax-test-buffers)
-      (should (eq (keymap-lookup stax-dashboard-mode-map "S")
+      (should (eq (keymap-lookup stax-dashboard-mode-map "l")
                   #'stax-dashboard-toggle-side))
       ;; Toggling when not visible flips side without displaying.
       (stax-dashboard-toggle-side)

@@ -738,7 +738,7 @@ or nil."
     ("p" "Pick in stack" stax-pick)
     ("f" "Find across stacks" stax-pick-anywhere)
     ("d" "Open dashboard" stax-dashboard)
-    ("S" "Toggle dashboard side" stax-dashboard-toggle-side)
+    ("l" "Toggle dashboard side" stax-dashboard-toggle-side)
     ("s" "Select stack" stax-select-stack)
     ("c" "Create child stack" stax-create-stack)]
    ["Entry Actions"
@@ -768,7 +768,7 @@ or nil."
     (keymap-set m "v" #'stax-dashboard-toggle-show-done)
     (keymap-set m "c" #'stax-dashboard-create-child)
     (keymap-set m "s" #'stax-ui-select-stack)
-    (keymap-set m "S" #'stax-dashboard-toggle-side)
+    (keymap-set m "l" #'stax-dashboard-toggle-side)
     (keymap-set m "u" #'stax-dashboard-up-stack)
     (keymap-set m "^" #'stax-dashboard-up-stack)
     (keymap-set m "z" #'stax-dashboard-snooze)
