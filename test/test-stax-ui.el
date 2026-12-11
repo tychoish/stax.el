@@ -218,10 +218,121 @@
                                 ([1 transient-column (:description "G")
                                     ((1 transient-suffix (:key "a" :command foo))
                                      (1 transient-suffix (:key "b" :command bar)))])])))
-            (should (= (length keys) 15))
+            (should (= (length keys) 16))
             (should (= (length keys) (length (seq-uniq keys))))
+            (should (member "S" keys))
             (should (equal (collect-keys v1-sample) '("a" "b")))))
         (ignore e1)))))
+
+(ert-deftest stax-ui/dashboard-side-toggle-and-set ()
+  "Verify toggling and setting dashboard side, keybinding, and redisplay."
+  (stax-test-with-env
+    (let ((stax-dashboard-use-side-window t)
+          (stax-dashboard-side 'right)
+          (buf (stax-test-make-buffer "side.el" "side")))
+      (push buf stax-test-buffers)
+      (should (eq (keymap-lookup stax-dashboard-mode-map "S")
+                  #'stax-dashboard-toggle-side))
+      ;; Toggling when not visible flips side without displaying.
+      (stax-dashboard-toggle-side)
+      (should (eq stax-dashboard-side 'left))
+      (should-not (get-buffer-window stax-dashboard-buffer-name t))
+      (stax-dashboard-toggle-side)
+      (should (eq stax-dashboard-side 'right))
+      ;; Invalid side errors cleanly.
+      (should-error (stax-dashboard-set-side 'middle) :type 'user-error)
+      (save-window-excursion
+        (delete-other-windows)
+        (switch-to-buffer buf)
+        (let* ((main-win (selected-window))
+               (right-win (stax-ui-show-dashboard)))
+          (should (window-live-p right-win))
+          (should (eq (window-parameter right-win 'window-side) 'right))
+          (should (eq (selected-window) main-win))
+          ;; Toggling from outside keeps focus on main-win and moves pane left.
+          (stax-dashboard-toggle-side)
+          (let ((left-win (get-buffer-window stax-dashboard-buffer-name t)))
+            (should-not (window-live-p right-win))
+            (should (window-live-p left-win))
+            (should (eq stax-dashboard-side 'left))
+            (should (eq (window-parameter left-win 'window-side) 'left))
+            (should (= (car (window-edges left-win)) 0))
+            (should (eq (selected-window) main-win))
+            ;; Toggling from inside *stax* preserves focus in the new window.
+            (select-window left-win)
+            (cl-letf (((symbol-function 'completing-read)
+                       (lambda (&rest _args) "right")))
+              (call-interactively #'stax-dashboard-set-side))
+            (let ((new-right (get-buffer-window stax-dashboard-buffer-name t)))
+              (should-not (window-live-p left-win))
+              (should (window-live-p new-right))
+              (should (eq stax-dashboard-side 'right))
+              (should (eq (window-parameter new-right 'window-side) 'right))
+              (should (eq (selected-window) new-right)))))))))
+
+(ert-deftest stax-ui/dashboard-hide-mode-line ()
+  "Verify `stax-dashboard-hide-mode-line' hides and restores the mode line."
+  (stax-test-with-env
+    (let ((stax-dashboard-hide-mode-line t)
+          (stax-dashboard-use-side-window nil))
+      (save-window-excursion
+        (let ((dbuf (stax-dashboard-refresh)))
+          (with-current-buffer dbuf
+            (should (local-variable-p 'mode-line-format))
+            (should (null mode-line-format)))
+          (setq stax-dashboard-hide-mode-line nil)
+          (stax-ui-show-dashboard)
+          (with-current-buffer dbuf
+            (should-not (null mode-line-format))
+            (should (equal mode-line-format (default-value 'mode-line-format))))
+          (setq stax-dashboard-hide-mode-line t)
+          (stax-dashboard-refresh)
+          (with-current-buffer dbuf
+            (should (local-variable-p 'mode-line-format))
+            (should (null mode-line-format))))))))
+
+(ert-deftest stax-ui/dashboard-no-other-window ()
+  "Verify `other-window' skips `*stax*' and reused windows update parameter."
+  (stax-test-with-env
+    (let ((stax-dashboard-use-side-window t)
+          (stax-dashboard-side 'right)
+          (stax-dashboard-no-other-window t)
+          (b1 (stax-test-make-buffer "w1.el" "1"))
+          (b2 (stax-test-make-buffer "w2.el" "2")))
+      (push b1 stax-test-buffers)
+      (push b2 stax-test-buffers)
+      (save-window-excursion
+        (delete-other-windows)
+        (switch-to-buffer b1)
+        (let ((w1 (selected-window))
+              (w2 (split-window-below)))
+          (set-window-buffer w2 b2)
+          (select-window w1)
+          (let ((side-win (stax-ui-show-dashboard)))
+            (should (eq (window-parameter side-win 'no-other-window) t))
+            ;; `other-window' cycles between w1 and w2, skipping side-win.
+            (other-window 1)
+            (should (eq (selected-window) w2))
+            (other-window 1)
+            (should (eq (selected-window) w1))
+            ;; Reusing side-win with option nil clears the parameter.
+            (setq stax-dashboard-no-other-window nil)
+            (let ((reused (stax-ui-show-dashboard)))
+              (should (eq reused side-win))
+              (should-not (window-parameter reused 'no-other-window))
+              (other-window 1)
+              (should (eq (selected-window) w2))
+              (other-window 1)
+              (should (eq (selected-window) reused))
+              ;; Reusing again with option t re-applies `no-other-window'.
+              (select-window w1)
+              (setq stax-dashboard-no-other-window t)
+              (should (eq (stax-ui-show-dashboard) side-win))
+              (should (eq (window-parameter side-win 'no-other-window) t))
+              (other-window 1)
+              (should (eq (selected-window) w2))
+              (other-window 1)
+              (should (eq (selected-window) w1)))))))))
 
 (provide 'test-stax-ui)
 ;;; test-stax-ui.el ends here

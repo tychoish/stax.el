@@ -91,6 +91,17 @@ Falls back to plain ASCII markers when nil or on non-UTF-8 terminals."
   :type 'boolean
   :group 'stax)
 
+(defcustom stax-dashboard-hide-mode-line t
+  "When non-nil, hide the mode line in the `*stax*' dashboard buffer."
+  :type 'boolean
+  :group 'stax)
+
+(defcustom stax-dashboard-no-other-window t
+  "When non-nil, mark the `*stax*' side window with `no-other-window'.
+This makes `other-window' skip the dashboard pane."
+  :type 'boolean
+  :group 'stax)
+
 (defvar stax-current-stack-id nil
   "Explicitly selected stack ID for UI operations, or nil for root.")
 
@@ -433,6 +444,15 @@ or nil."
            (stax-ui--render-stack tree child (1+ depth) current-id))
          children)))))
 
+(defun stax-ui--apply-mode-line ()
+  "Apply `stax-dashboard-hide-mode-line' to the current dashboard buffer."
+  (if stax-dashboard-hide-mode-line
+      (setq-local mode-line-format nil)
+    (when (and (local-variable-p 'mode-line-format)
+               (null mode-line-format))
+      (kill-local-variable 'mode-line-format)))
+  (force-mode-line-update))
+
 (defun stax-dashboard-refresh ()
   "Re-render the `*stax*' dashboard buffer from the active tree."
   (interactive)
@@ -442,6 +462,7 @@ or nil."
     (with-current-buffer buf
       (unless (derived-mode-p 'stax-dashboard-mode)
         (stax-dashboard-mode))
+      (stax-ui--apply-mode-line)
       (let ((inhibit-read-only t)
             (line (line-number-at-pos)))
         (erase-buffer)
@@ -669,6 +690,38 @@ or nil."
                           (stax-dashboard--require-entry-id)))
 
 ;;;###autoload
+(defun stax-dashboard-set-side (side)
+  "Set `stax-dashboard-side' to SIDE and redisplay if `*stax*' is visible."
+  (interactive
+   (list (intern
+          (completing-read
+           "Dashboard side: " '("left" "right") nil t nil nil
+           (when (memq stax-dashboard-side '(left right))
+             (symbol-name stax-dashboard-side))))))
+  (let ((target (if (stringp side) (intern side) side)))
+    (unless (memq target '(left right top bottom))
+      (user-error "Invalid dashboard side: %s" side))
+    (setq stax-dashboard-side target)
+    (when-let* ((win (get-buffer-window stax-dashboard-buffer-name t)))
+      (when (window-live-p win)
+        (let ((was-selected (eq win (selected-window)))
+              (frame (window-frame win)))
+          (when (window-parent win)
+            (delete-window win))
+          (let ((new-win (with-selected-frame frame
+                           (stax-ui-show-dashboard))))
+            (when (and was-selected (window-live-p new-win))
+              (select-window new-win))))))
+    (message "stax: dashboard side set to %s" target)
+    target))
+
+;;;###autoload
+(defun stax-dashboard-toggle-side ()
+  "Flip `stax-dashboard-side' between `left' and `right' and redisplay."
+  (interactive)
+  (stax-dashboard-set-side (if (eq stax-dashboard-side 'left) 'right 'left)))
+
+;;;###autoload
 (transient-define-prefix stax-dispatch ()
   "Dispatch menu for stax stacks, entries, reminders, and exports."
   [["Stacks & Navigation"
@@ -676,6 +729,7 @@ or nil."
     ("p" "Pick in stack" stax-pick)
     ("f" "Find across stacks" stax-pick-anywhere)
     ("d" "Open dashboard" stax-dashboard)
+    ("S" "Toggle dashboard side" stax-dashboard-toggle-side)
     ("s" "Select stack" stax-select-stack)
     ("c" "Create child stack" stax-create-stack)]
    ["Entry Actions"
@@ -705,6 +759,7 @@ or nil."
     (keymap-set m "v" #'stax-dashboard-toggle-show-done)
     (keymap-set m "c" #'stax-dashboard-create-child)
     (keymap-set m "s" #'stax-ui-select-stack)
+    (keymap-set m "S" #'stax-dashboard-toggle-side)
     (keymap-set m "u" #'stax-dashboard-up-stack)
     (keymap-set m "^" #'stax-dashboard-up-stack)
     (keymap-set m "z" #'stax-dashboard-snooze)
@@ -724,7 +779,8 @@ or nil."
 (define-derived-mode stax-dashboard-mode special-mode "Stax"
   "Major mode for the compact stax focus dashboard.
 \\{stax-dashboard-mode-map}"
-  (setq-local truncate-lines t))
+  (setq-local truncate-lines t)
+  (stax-ui--apply-mode-line))
 
 (defun stax-ui-show-dashboard ()
   "Render and display the compact `*stax*' dashboard."
@@ -733,8 +789,14 @@ or nil."
                    `((display-buffer-in-side-window)
                      (side . ,stax-dashboard-side)
                      (slot . 0)
-                     (window-width . ,stax-dashboard-window-width)))))
-    (display-buffer buf action)))
+                     (window-width . ,stax-dashboard-window-width)
+                     ,@(when stax-dashboard-no-other-window
+                         '((window-parameters . ((no-other-window . t))))))))
+         (win (display-buffer buf action)))
+    (when (window-live-p win)
+      (set-window-parameter win 'no-other-window
+                            (and stax-dashboard-no-other-window t)))
+    win))
 
 (provide 'stax-ui)
 ;;; stax-ui.el ends here
