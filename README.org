@@ -345,8 +345,13 @@ Creating the plan doesn't dispatch work.  HITL's configured execution
 policy controls approval.  Executing ~workflow~ submits the registered
 workflow in the entry's working directory.  Executing ~prompt~ creates
 a tracked, runnable ASQ item through the queue's core API.  The HITL
-proposal provides the review boundary; this doesn't add held proposals
-to ASQ itself.  A completed HITL dispatch step means work was handed
+proposal provides the review boundary. For agent-authored work that
+hasn't been authorized, use ASQ's separate ~asq_propose~ tool with an
+explicit prompt, buffer, request ID, and optional
+={"provider":"stax","entry_ids":["ENTRY-ID"]}= source reference.
+ASQ holds it for interactive human release in its queue UI; ordinary
+~asq_enqueue~ and a reviewed HITL ~prompt~ remain runnable submissions.
+A completed HITL dispatch step means work was handed
 off, not that the agent finished.  Stax's ASQ completion adapter still
 observes matching shell entries rather than attributing tasks to source
 files.
