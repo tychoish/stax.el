@@ -194,12 +194,14 @@ Optional INCLUDE-CHILDREN, EXECUTION, and DESCRIPTION configure the plan."
                 tr sid
                 :include-children include-children
                 :execution exec
-                :description description)))
+                :description description
+                :origin 'mcp)))
     (list :status "ok" :plan_id (hitl-plan-id plan) :stack_id sid)))
 
 ;;;###autoload
 (defun stax-mcp-register ()
   "Register the `stax' MCP service and tools in `mcpkit-registry'."
+  (stax-hitl-ensure-domain)
   (let ((service (or (mcpkit-get-service 'stax)
                      (mcpkit-define-service 'stax
                        :port 8765

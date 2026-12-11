@@ -29,6 +29,9 @@
 ;;; Code:
 
 (require 'hitl-plan)
+(require 'cl-lib)
+(require 'json)
+(require 'map)
 (require 'seq)
 (require 'stax-model)
 (require 'stax-store)
@@ -37,6 +40,13 @@
 (declare-function sprite-state-path "sprite" (subpath))
 (declare-function stax-effective-stack-id "stax-ui" (&optional tree))
 (declare-function hitl-plan-review "hitl-plan-ui" (plan))
+(declare-function agent-shell-workflow-get "agent-shell-workflow" (id))
+(declare-function agent-shell-workflow-spec-args "agent-shell-workflow" (spec))
+(declare-function agent-shell-workflow-dispatch "agent-shell-workflow" (id &rest args))
+(declare-function agent-shell-queue-add "agent-shell-queue-core" (prompt buf &rest args))
+
+(defvar agent-shell-workflow-busy-shell-behavior)
+(defvar agent-shell-workflow-debounce-interval)
 
 (defun stax-hitl-plan-directory ()
   "Return the directory used to persist `stax' HITL plans."
@@ -44,14 +54,58 @@
       (sprite-state-path "stax/plans/")
     (locate-user-emacs-file "stax-plans/")))
 
+(defun stax-hitl--capture-target (tree entry)
+  "Capture authoritative plan context for ENTRY in TREE."
+  (let ((stack (stax-require-stack tree (stax-entry-stack-id entry))))
+    (list :entry-id (stax-entry-id entry)
+          :stack-id (stax-stack-id stack)
+          :stack-title (stax-stack-title stack)
+          :label (stax-entry-label entry)
+          :target (copy-tree (stax-entry-target entry))
+          :actions (copy-tree (stax-entry-actions entry)))))
+
+(defun stax-hitl--sanitize-target (target)
+  "Capture TARGET's entry identity without accepting caller-supplied context."
+  (unless (and (plistp target)
+               (seq-every-p (lambda (key) (memq key '(:entry_id :entry-id)))
+                            (map-keys target)))
+    (user-error "Stax targets accept only entry_id"))
+  (let* ((entry-id (or (plist-get target :entry_id)
+                       (plist-get target :entry-id)))
+         (tree (stax-ensure-loaded)))
+    (unless (and (stringp entry-id) (not (string-empty-p entry-id)))
+      (user-error "Stax entry_id must be a nonempty string"))
+    (when (and (plist-member target :entry_id)
+               (plist-member target :entry-id)
+               (not (equal (plist-get target :entry_id)
+                           (plist-get target :entry-id))))
+      (user-error "Conflicting stax entry identities"))
+    (stax-hitl--capture-target tree (stax-require-entry tree entry-id))))
+
+(defun stax-hitl--place-identity (target)
+  "Return TARGET's place identity without volatile cursor or bookmark context."
+  (list (mapcar (lambda (key) (plist-get target key))
+                '(:file :buffer-name :directory :agent-shell-dir
+                  :org-id :org-heading :mailx-msgid :mailx-context))
+        (when-let* ((bookmark (plist-get target :bookmark)))
+          (cons (car bookmark)
+                (seq-remove
+                 (lambda (attribute)
+                   (memq (car attribute)
+                         '(position front-context-string rear-context-string)))
+                 (cdr bookmark))))))
+
 (defun stax-hitl--resolve-target (target)
   "Resolve TARGET plist for `hitl-plan'.
 Returns a marker when the entry buffer resolves, TARGET when the entry
-is still in the tree (e.g. unavailable), or nil if removed."
+is still in the tree (e.g. unavailable), or nil if removed or rebound."
   (let* ((eid (plist-get target :entry-id))
          (tr (stax-ensure-loaded))
          (entry (and eid (stax-get-entry tr eid))))
-    (when entry
+    (when (and entry
+               (or (not (plist-member target :target))
+                   (equal (stax-hitl--place-identity (plist-get target :target))
+                          (stax-hitl--place-identity (stax-entry-target entry)))))
       (let ((res (stax-resolve-target (stax-entry-target entry))))
         (if (plist-get res :ok)
             (let* ((buf (plist-get res :buffer))
@@ -71,10 +125,11 @@ is still in the tree (e.g. unavailable), or nil if removed."
             (plist-get target :entry-id)
             "stax-entry")))
 
-(defun stax-hitl--visit-target (target)
-  "Visit the stax entry identified by TARGET."
+(defun stax-hitl--visit-target (target &optional other-window)
+  "Visit the stax entry identified by TARGET, optionally in OTHER-WINDOW."
   (when-let* ((eid (plist-get target :entry-id)))
-    (stax-restore-entry (stax-ensure-loaded) eid)))
+    (stax-restore-entry (stax-ensure-loaded) eid
+                        (and other-window #'switch-to-buffer-other-window))))
 
 (defun stax-hitl--op-key (op)
   "Return canonical `(NAME . ARGS)' key for `hitl-plan-op' OP."
@@ -125,15 +180,81 @@ is still in the tree (e.g. unavailable), or nil if removed."
     (stax-remove-entry tr eid)
     (stax-commit-change)))
 
+(defun stax-hitl--target-directory (&optional agent)
+  "Return the current plan target's directory, preferring its shell for AGENT."
+  (let ((target (plist-get (stax-hitl--current-target) :target)))
+    (or (and agent (plist-get target :agent-shell-dir))
+        (plist-get target :directory)
+        (when-let* ((file (plist-get target :file)))
+          (file-name-directory file))
+        default-directory)))
+
 (defun stax-hitl--apply-compile (command)
   "Run compilation COMMAND in the current target entry's directory."
-  (let* ((raw-target (plist-get (stax-hitl--current-target) :target))
-         (dir (or (plist-get raw-target :directory)
-                  (when-let* ((f (plist-get raw-target :file)))
-                    (file-name-directory f))
-                  default-directory))
-         (default-directory dir))
+  (let ((default-directory (stax-hitl--target-directory)))
     (compile command)))
+
+(defun stax-hitl--agent-buffer (name)
+  "Return the live agent shell named NAME or signal an error."
+  (unless (and (stringp name) (not (string-empty-p name)))
+    (user-error "An explicit agent-shell buffer name is required"))
+  (let ((buffer (get-buffer name)))
+    (unless (and buffer
+                 (with-current-buffer buffer (derived-mode-p 'agent-shell-mode)))
+      (user-error "Agent-shell buffer is unavailable: %s" name))
+    buffer))
+
+(defun stax-hitl--workflow-arguments (workflow arguments)
+  "Validate WORKFLOW and return its fully supplied ARGUMENTS plist.
+Missing required arguments fail instead of prompting during execution."
+  (unless (and (stringp workflow) (not (string-empty-p workflow)))
+    (user-error "A registered workflow name is required"))
+  (unless (and (fboundp 'agent-shell-workflow-get)
+               (fboundp 'agent-shell-workflow-dispatch))
+    (user-error "Package agent-shell-workflow is not loaded"))
+  (unless (plistp arguments)
+    (user-error "Workflow arguments must be an object"))
+  (let ((spec (agent-shell-workflow-get (intern workflow)))
+        (normalized (copy-sequence arguments)))
+    (unless spec (user-error "Unknown workflow: %s" workflow))
+    (dolist (argument (agent-shell-workflow-spec-args spec))
+      (let* ((name (car argument))
+             (key (intern (concat ":" (string-remove-prefix ":" (symbol-name name)))))
+             (options (cdr argument))
+             (type (or (plist-get options :type) 'string))
+             (value (plist-get normalized key)))
+        (when (and (not (plist-get options :optional))
+                   (not (plist-member normalized key)))
+          (user-error "Missing workflow argument: %s" name))
+        (when (plist-member normalized key)
+          (unless (pcase type
+                    ('integer (integerp value))
+                    ('symbol (or (symbolp value) (stringp value)))
+                    (_ (stringp value)))
+            (user-error "Invalid workflow argument %s: expected %s" name type))
+          (when (and (not (plist-get options :optional)) (equal value ""))
+            (user-error "Workflow argument %s cannot be empty" name))
+          (when (and (eq type 'symbol) (stringp value))
+            (setq normalized (plist-put normalized key (intern value)))))))
+    normalized))
+
+(defun stax-hitl--apply-workflow (workflow buffer &optional arguments)
+  "Dispatch WORKFLOW with ARGUMENTS in the explicitly named BUFFER."
+  (let ((shell (stax-hitl--agent-buffer buffer))
+        (values (stax-hitl--workflow-arguments workflow arguments))
+        (agent-shell-workflow-busy-shell-behavior 'queue)
+        (agent-shell-workflow-debounce-interval nil))
+    (agent-shell-workflow-dispatch
+     (intern workflow) :args values :target shell :submit t
+     :context-dir (stax-hitl--target-directory t) :buffer-display :background)))
+
+(defun stax-hitl--apply-prompt (prompt buffer)
+  "Enqueue the reviewed PROMPT in BUFFER as a tracked ASQ item."
+  (unless (fboundp 'agent-shell-queue-add)
+    (user-error "Package agent-shell-queue is not loaded"))
+  (unless (and (stringp prompt) (not (string-empty-p (string-trim prompt))))
+    (user-error "Agent prompt cannot be empty"))
+  (agent-shell-queue-add prompt (stax-hitl--agent-buffer buffer)))
 
 (defun stax-hitl--register-ops ()
   "Register `stax' operations on `hitl-plan'."
@@ -200,7 +321,55 @@ is still in the tree (e.g. unavailable), or nil if removed."
     :apply #'stax-hitl--apply-compile
     :describe (lambda (cmd) (format "compile: %s" cmd))
     :from-json (lambda (args) (list (map-elt args :command)))
-    :schema '((:name "command" :type "string" :description "Shell command"))))
+    :schema '((:name "command" :type "string" :description "Shell command")))
+  (hitl-plan-register-op 'stax 'workflow
+    :key ?w
+    :label "dispatch workflow"
+    :queueable t
+    :read-args (lambda ()
+                 (list (read-string "Workflow: ")
+                       (read-buffer "Agent shell: " nil t)
+                       (json-parse-string (read-string "Arguments (JSON): " "{}")
+                                          :object-type 'plist :array-type 'list)))
+    :validate (lambda (workflow buffer &optional arguments)
+                (condition-case problem
+                    (progn
+                      (stax-hitl--agent-buffer buffer)
+                      (stax-hitl--workflow-arguments workflow arguments)
+                      nil)
+                  (error (error-message-string problem))))
+    :apply #'stax-hitl--apply-workflow
+    :describe (lambda (workflow buffer &optional arguments)
+                (format "dispatch workflow %s in %s: %S" workflow buffer arguments))
+    :from-json (lambda (args)
+                 (list (map-elt args :workflow) (map-elt args :buffer)
+                       (map-elt args :arguments)))
+    :schema '((:name "workflow" :type "string" :description "Registered workflow ID")
+              (:name "buffer" :type "string" :description "Destination agent shell")
+              (:name "arguments" :type "object" :description "Workflow template values")))
+  (hitl-plan-register-op 'stax 'prompt
+    :key ?p
+    :label "enqueue prompt"
+    :queueable t
+    :read-args (lambda ()
+                 (list (read-string "Agent task: ")
+                       (read-buffer "Agent shell: " nil t)))
+    :validate (lambda (prompt buffer)
+                (condition-case problem
+                    (progn
+                      (unless (fboundp 'agent-shell-queue-add)
+                        (user-error "Package agent-shell-queue is not loaded"))
+                      (unless (and (stringp prompt)
+                                   (not (string-empty-p (string-trim prompt))))
+                        (user-error "Agent prompt cannot be empty"))
+                      (stax-hitl--agent-buffer buffer)
+                      nil)
+                  (error (error-message-string problem))))
+    :apply #'stax-hitl--apply-prompt
+    :describe (lambda (prompt buffer) (format "enqueue in %s: %s" buffer prompt))
+    :from-json (lambda (args) (list (map-elt args :prompt) (map-elt args :buffer)))
+    :schema '((:name "prompt" :type "string" :description "Explicit task text")
+              (:name "buffer" :type "string" :description "Destination agent shell"))))
 
 ;;;###autoload
 (defun stax-hitl-setup ()
@@ -210,9 +379,10 @@ is still in the tree (e.g. unavailable), or nil if removed."
                   :resolve-target #'stax-hitl--resolve-target
                   :format-target #'stax-hitl--format-target
                   :visit-target #'stax-hitl--visit-target
+                  :sanitize-target #'stax-hitl--sanitize-target
                   :directory #'stax-hitl-plan-directory
                   :unresolved-status 'missing
-                  :unresolved-message "Entry no longer exists in stax tree"
+                  :unresolved-message "Entry removed or rebound; create a new plan"
                   :after-steps-added #'stax-hitl--after-steps-added)))
     (stax-hitl--register-ops)
     domain))
@@ -243,12 +413,13 @@ When INCLUDE-CHILDREN is non-nil, traverses child stacks depth-first."
 
 ;;;###autoload
 (cl-defun stax-export-hitl-plan
-    (tree &optional stack-id &key include-children ops execution description directory review)
+    (tree &optional stack-id &key include-children ops execution description directory
+          review origin)
   "Stage entries from STACK-ID in TREE as a resumable `hitl-plan'.
 When INCLUDE-CHILDREN is non-nil, includes descendant stacks.
 OPS defaults to distinct attached entry `:actions', or `((review))'.
 EXECUTION is `bulk' or `steps'.  When REVIEW is non-nil, opens the
-review buffer."
+review buffer.  ORIGIN records provenance, such as `mcp' for agent plans."
   (interactive
    (let ((tr (stax-ensure-loaded)))
      (list tr (stax-effective-stack-id tr)
@@ -265,14 +436,7 @@ review buffer."
     (let* ((targets
             (seq-map
              (lambda (pair)
-               (let ((st (car pair))
-                     (en (cdr pair)))
-                 (list :entry-id (stax-entry-id en)
-                       :stack-id (stax-stack-id st)
-                       :stack-title (stax-stack-title st)
-                       :label (stax-entry-label en)
-                       :target (stax-entry-target en)
-                       :actions (stax-entry-actions en))))
+               (stax-hitl--capture-target tr (cdr pair)))
              pairs))
            (attached-ops
             (seq-uniq (seq-mapcat (lambda (pair)
@@ -288,7 +452,7 @@ review buffer."
                   :ops plan-ops
                   :execution (or execution 'bulk)
                   :directory directory
-                  :metadata (list :stack-id sid
+                  :metadata (list :stack-id sid :origin origin
                                   :respect-entry-actions (and use-attached t)))))
       (when (and review (fboundp 'hitl-plan-review))
         (hitl-plan-review plan))

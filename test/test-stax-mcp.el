@@ -17,6 +17,7 @@
       (should (map-elt tools "stax_list_stacks"))
       (should (map-elt tools "stax_add_entry"))
       (should (map-elt tools "stax_export_hitl_plan"))
+      (should (hitl-plan-get-domain 'stax))
       (let* ((child-res (stax-mcp--create-stack "root" "Agent Work"))
              (child-id (plist-get child-res :id))
              (entry-res (stax-mcp--add-entry child-id "build.log" "check errors"
@@ -38,7 +39,9 @@
         (should (string-match-p "Agent Work"
                                 (plist-get (stax-mcp--export-org "root") :org)))
         (let ((plan-res (stax-mcp--export-hitl-plan child-id)))
-          (should (stringp (plist-get plan-res :plan_id))))
+          (should (stringp (plist-get plan-res :plan_id)))
+          (should (hitl-plan-origin-mcp-p
+                   (hitl-plan-get (plist-get plan-res :plan_id)))))
         (should-error (stax-mcp--remove-entry child-id) :type 'user-error)
         (stax-mcp--remove-entry eid)
         (should (eq (plist-get (stax-mcp--get-entry eid) :found) :json-false))))))

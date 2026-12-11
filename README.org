@@ -299,7 +299,7 @@ source stacks.
 - *HITL plans (~stax-hitl~)*: Attach pure-data actions with
   ~stax-add-entry-action~ and stage a stack into a resumable ~hitl-plan~
   via ~stax-export-hitl-plan~.  Supports queueable ~review~, ~annotate~,
-  ~set-status~, ~mark-done~, ~compile~, and manual ~remove-entry~
+  ~set-status~, ~mark-done~, ~compile~, ~workflow~, ~prompt~, and manual ~remove-entry~
   operations, preserving per-entry action filters.
 - *MCPkit service (~stax-mcp~)*: Call ~stax-mcp-register~ or
   ~stax-mcp-start~ to expose ~stax_list_stacks~, ~stax_list_entries~,
@@ -307,6 +307,49 @@ source stacks.
   ~stax_annotate~, ~stax_set_status~, ~stax_snooze~,
   ~stax_remove_entry~, ~stax_record_completion~, ~stax_export_org~, and
   ~stax_export_hitl_plan~ on port 8765.
+
+Agents can use HITL's ~plan_create~ with =domain: "stax"= and explicit
+=targets: [{"entry_id": "..."}]= after ~stax-mcp-register~.  Stax captures
+the entry's label, stack, and place on the server.  Caller-supplied place
+data is rejected.  Removed entries or changes to place identity require
+a new plan; ordinary cursor movement doesn't invalidate a proposal.
+Each operation applies to every selected target, so use separate plans
+for different actions on different entries.
+
+The ~workflow~ operation takes a registered =workflow= name, an explicit
+agent-shell =buffer= name, and an =arguments= object containing template
+values.  Load =agent-shell-workflow= and supply required arguments before
+creating the plan.  For example:
+
+#+BEGIN_EXAMPLE
+{
+  "domain": "stax",
+  "targets": [{"entry_id": "entry-id-from-stax"}],
+  "ops": [{
+    "op": "workflow",
+    "args": {
+      "workflow": "investigate",
+      "buffer": "*agent-shell-project*",
+      "arguments": {"task": "Explain the failing test"}
+    }
+  }]
+}
+#+END_EXAMPLE
+
+The workflow name and template values must match a workflow registered
+in your configuration.  The ~prompt~ operation takes explicit =prompt=
+text and a destination =buffer=, and requires =agent-shell-queue= to be
+loaded.  Neither action infers a task from an entry's annotation.
+
+Creating the plan doesn't dispatch work.  HITL's configured execution
+policy controls approval.  Executing ~workflow~ submits the registered
+workflow in the entry's working directory.  Executing ~prompt~ creates
+a tracked, runnable ASQ item through the queue's core API.  The HITL
+proposal provides the review boundary; this doesn't add held proposals
+to ASQ itself.  A completed HITL dispatch step means work was handed
+off, not that the agent finished.  Stax's ASQ completion adapter still
+observes matching shell entries rather than attributing tasks to source
+files.
 
 * API Reference
 :PROPERTIES:
