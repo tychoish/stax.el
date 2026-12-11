@@ -197,6 +197,7 @@ With `\\[universal-argument]', also prompts for STACK-ID (defaults to
         (stax-enable-adapters))
     (stax-disable-adapters)
     (stax-disable-reminders)
+    (stax-ui--cancel-auto-hide)
     (stax-flush-save)))
 
 (provide 'stax)

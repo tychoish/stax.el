@@ -6,6 +6,16 @@
 (add-to-list 'load-path (file-name-directory (or load-file-name buffer-file-name)))
 (require 'test-helper)
 
+(defvar popper-display-control)
+(defvar popper-reference-buffers)
+(defvar popper-open-popup-alist)
+(defvar popper-buried-popup-alist)
+(defvar popper-mode)
+(declare-function popper-mode "popper" (&optional arg))
+(declare-function popper--update-popups "popper" ())
+(declare-function popper-toggle "popper" (&optional arg))
+(declare-function popper-cycle "popper" (&optional num))
+
 (ert-deftest stax-ui/picker-disambiguates-duplicates-and-navigates ()
   "Verify ACR picker handles duplicate names and child stack navigation."
   (stax-test-with-env
@@ -333,6 +343,143 @@
               (should (eq (selected-window) w2))
               (other-window 1)
               (should (eq (selected-window) w1)))))))))
+
+(ert-deftest stax-ui/dashboard-auto-hide ()
+  "Verify dashboard auto-hide timer scheduling, selection guard, and cleanup."
+  (stax-test-with-env
+    (let ((stax-dashboard-use-side-window t)
+          (stax-dashboard-side 'right)
+          (stax-dashboard-auto-hide-delay 10)
+          (buf (stax-test-make-buffer "auto.el" "auto")))
+      (push buf stax-test-buffers)
+      (save-window-excursion
+        (delete-other-windows)
+        (switch-to-buffer buf)
+        (let* ((main-win (selected-window))
+               (dash-win (stax-ui-show-dashboard))
+               (t1 stax-ui--auto-hide-timer))
+          (should (window-live-p dash-win))
+          (should (timerp t1))
+          (should (memq t1 timer-list))
+          ;; Re-displaying resets the existing timer cleanly.
+          (stax-ui-show-dashboard)
+          (let ((t2 stax-ui--auto-hide-timer))
+            (should (timerp t2))
+            (should-not (eq t1 t2))
+            (should-not (memq t1 timer-list))
+            (should (memq t2 timer-list)))
+          ;; When *stax* IS selected, timer callback re-arms instead of closing.
+          (select-window dash-win)
+          (let ((prev stax-ui--auto-hide-timer))
+            (stax-ui--auto-hide-now)
+            (should (window-live-p dash-win))
+            (should (timerp stax-ui--auto-hide-timer))
+            (should-not (eq prev stax-ui--auto-hide-timer))
+            (should (memq stax-ui--auto-hide-timer timer-list)))
+          ;; Once unselected, firing deletes the dashboard window.
+          (select-window main-win)
+          (let ((armed stax-ui--auto-hide-timer))
+            (stax-ui--auto-hide-now)
+            (should-not (window-live-p dash-win))
+            (should-not (get-buffer-window stax-dashboard-buffer-name t))
+            (should-not stax-ui--auto-hide-timer)
+            (should-not (memq armed timer-list)))
+          ;; Real short timer fires and hides unselected dashboard.
+          (let ((stax-dashboard-auto-hide-delay 0.02))
+            (let ((short-win (stax-ui-show-dashboard)))
+              (should (window-live-p short-win))
+              (let ((deadline (+ (float-time) 1.0)))
+                (while (and (window-live-p short-win)
+                            (< (float-time) deadline))
+                  (sleep-for 0.02)))
+              (should-not (window-live-p short-win))
+              (should-not stax-ui--auto-hide-timer)))
+          ;; Disabling auto-hide cancels any pending timer.
+          (let ((old stax-ui--auto-hide-timer))
+            (should-not old))
+          (let ((stax-dashboard-auto-hide-delay nil))
+            (stax-ui-show-dashboard)
+            (should-not stax-ui--auto-hide-timer))
+          ;; Killing *stax* buffer cancels pending timer.
+          (stax-ui-show-dashboard)
+          (let ((kill-timer stax-ui--auto-hide-timer))
+            (should (memq kill-timer timer-list))
+            (kill-buffer stax-dashboard-buffer-name)
+            (should-not stax-ui--auto-hide-timer)
+            (should-not (memq kill-timer timer-list)))
+          ;; Disabling `stax-mode' cancels pending timer.
+          (stax-mode 1)
+          (stax-ui-show-dashboard)
+          (let ((mode-timer stax-ui--auto-hide-timer))
+            (should (memq mode-timer timer-list))
+            (stax-mode -1)
+            (should-not stax-ui--auto-hide-timer)
+            (should-not (memq mode-timer timer-list))))))))
+
+(ert-deftest stax-ui/popper-display-control-contract ()
+  "Verify `stax' keeps side-window placement with `popper-display-control' nil."
+  (stax-test-with-env
+    (let ((stax-dashboard-use-side-window t)
+          (stax-dashboard-side 'right)
+          (stax-dashboard-no-other-window t)
+          (stax-dashboard-hide-mode-line t)
+          (stax-dashboard-auto-hide-delay nil)
+          (buf (stax-test-make-buffer "pop.el" "pop")))
+      (push buf stax-test-buffers)
+      ;; Baseline contract: a nil-returning `display-buffer-alist' predicate
+      ;; lets `stax-ui-show-dashboard' keep side-window + `no-other-window'.
+      (save-window-excursion
+        (delete-other-windows)
+        (switch-to-buffer buf)
+        (let ((display-buffer-alist
+               (cons (list (lambda (_b &optional _a) nil)
+                           (list #'display-buffer-at-bottom))
+                     display-buffer-alist)))
+          (let ((win (stax-ui-show-dashboard)))
+            (should (eq (window-parameter win 'window-side) 'right))
+            (should (eq (window-parameter win 'no-other-window) t))
+            (should-not (buffer-local-value 'mode-line-format
+                                            (get-buffer stax-dashboard-buffer-name))))))
+      ;; Full integration when `popper' is installed.
+      (if (not (locate-library "popper"))
+          (message "stax-ui test: popper unavailable; skipping live popper checks")
+        (require 'popper)
+        (let ((was-popper (bound-and-true-p popper-mode))
+              (popper-display-control nil)
+              (popper-reference-buffers '(stax-dashboard-mode)))
+          (unwind-protect
+              (save-window-excursion
+                (delete-other-windows)
+                (switch-to-buffer buf)
+                (when was-popper
+                  (popper-mode -1))
+                (popper-mode 1)
+                (let ((win (stax-ui-show-dashboard)))
+                  (popper--update-popups)
+                  (should (eq (window-parameter win 'window-side) 'right))
+                  (should (eq (window-parameter win 'no-other-window) t))
+                  (should-not (buffer-local-value 'mode-line-format
+                                                  (get-buffer stax-dashboard-buffer-name)))
+                  (should (rassq (get-buffer stax-dashboard-buffer-name)
+                                 popper-open-popup-alist))
+                  ;; `popper-toggle' hides *stax* into `popper-buried-popup-alist'.
+                  (popper-toggle)
+                  (should-not (window-live-p win))
+                  (should-not (rassq (get-buffer stax-dashboard-buffer-name)
+                                     popper-open-popup-alist))
+                  (should (seq-some
+                           (lambda (grp)
+                             (rassq (get-buffer stax-dashboard-buffer-name) (cdr grp)))
+                           popper-buried-popup-alist))
+                  ;; `popper-cycle' restores *stax* from buried popups.
+                  (popper-cycle)
+                  (popper--update-popups)
+                  (should (rassq (get-buffer stax-dashboard-buffer-name)
+                                 popper-open-popup-alist))))
+            (when (bound-and-true-p popper-mode)
+              (popper-mode -1))
+            (when was-popper
+              (popper-mode 1))))))))
 
 (provide 'test-stax-ui)
 ;;; test-stax-ui.el ends here

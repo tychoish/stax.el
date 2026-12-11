@@ -102,6 +102,15 @@ This makes `other-window' skip the dashboard pane."
   :type 'boolean
   :group 'stax)
 
+(defcustom stax-dashboard-auto-hide-delay 10
+  "Seconds before an unselected `*stax*' dashboard window auto-hides.
+When nil or non-positive, auto-hide is disabled."
+  :type '(choice (const :tag "Disabled" nil) number)
+  :group 'stax)
+
+(defvar stax-ui--auto-hide-timer nil
+  "One-shot timer used to auto-hide an unselected `*stax*' window.")
+
 (defvar stax-current-stack-id nil
   "Explicitly selected stack ID for UI operations, or nil for root.")
 
@@ -780,10 +789,39 @@ or nil."
   "Major mode for the compact stax focus dashboard.
 \\{stax-dashboard-mode-map}"
   (setq-local truncate-lines t)
-  (stax-ui--apply-mode-line))
+  (stax-ui--apply-mode-line)
+  (add-hook 'kill-buffer-hook #'stax-ui--cancel-auto-hide nil t))
+
+(defun stax-ui--cancel-auto-hide ()
+  "Cancel any pending `*stax*' dashboard auto-hide timer."
+  (when (timerp stax-ui--auto-hide-timer)
+    (cancel-timer stax-ui--auto-hide-timer))
+  (setq stax-ui--auto-hide-timer nil))
+
+(defun stax-ui--schedule-auto-hide ()
+  "Schedule or reset the one-shot auto-hide timer for `*stax*'."
+  (stax-ui--cancel-auto-hide)
+  (when (and (numberp stax-dashboard-auto-hide-delay)
+             (> stax-dashboard-auto-hide-delay 0))
+    (setq stax-ui--auto-hide-timer
+          (run-with-timer stax-dashboard-auto-hide-delay nil
+                          #'stax-ui--auto-hide-now))))
+
+(defun stax-ui--auto-hide-now ()
+  "Hide the `*stax*' dashboard window unless it is currently selected."
+  (stax-ui--cancel-auto-hide)
+  (when-let* ((win (get-buffer-window stax-dashboard-buffer-name t)))
+    (when (window-live-p win)
+      (if (eq win (selected-window))
+          (stax-ui--schedule-auto-hide)
+        (when (window-parent win)
+          (delete-window win))))))
 
 (defun stax-ui-show-dashboard ()
-  "Render and display the compact `*stax*' dashboard."
+  "Render and display the compact `*stax*' dashboard.
+Applies `stax-dashboard-hide-mode-line', marks the window with
+`no-other-window' when `stax-dashboard-no-other-window' is non-nil, and
+schedules auto-hide when `stax-dashboard-auto-hide-delay' is positive."
   (let* ((buf (stax-dashboard-refresh))
          (action (when stax-dashboard-use-side-window
                    `((display-buffer-in-side-window)
@@ -796,6 +834,7 @@ or nil."
     (when (window-live-p win)
       (set-window-parameter win 'no-other-window
                             (and stax-dashboard-no-other-window t)))
+    (stax-ui--schedule-auto-hide)
     win))
 
 (provide 'stax-ui)

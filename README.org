@@ -120,6 +120,9 @@ configured completion adapters without the global keymap wrapper.
         stax-dashboard-use-side-window t
         stax-dashboard-side 'right
         stax-dashboard-window-width 44
+        stax-dashboard-hide-mode-line t
+        stax-dashboard-no-other-window t
+        stax-dashboard-auto-hide-delay 10
         stax-reminder-poll-interval 60
         stax-reminder-min-repeat-interval 900
         stax-enable-compilation-adapter t
@@ -162,6 +165,31 @@ configured completion adapters without the global keymap wrapper.
 - ~stax-use-unicode-icons~ / ~stax-use-nerd-icons~: Control compact
   dashboard status markers; plain ASCII markers are always supported.
 
+- ~stax-dashboard-side~ / ~stax-dashboard-toggle-side~ /
+  ~stax-dashboard-set-side~: Choose whether the =*stax*= side window
+  opens on the ~left~ or ~right~ (default ~right~), and flip sides
+  interactively with immediate redisplay.
+
+- ~stax-dashboard-hide-mode-line~: When non-nil (default), hide
+  ~mode-line-format~ in the =*stax*= dashboard buffer.
+
+- ~stax-dashboard-no-other-window~: When non-nil (default), mark the
+  =*stax*= side window with ~no-other-window~ so ~other-window~ (=C-x o=)
+  skips it.
+
+- ~stax-dashboard-auto-hide-delay~: Seconds (default ~10~; ~nil~
+  disables) before an unselected =*stax*= dashboard window hides itself.
+  If =*stax*= is currently selected when the timer fires, the timer
+  re-arms instead of closing the pane underfoot.
+
+- ~popper~ compatibility: When ~popper-display-control~ is ~nil~ (as
+  configured by ~cmdr~) and ~stax-dashboard-mode~ is listed in
+  ~popper-reference-buffers~, ~stax-ui-show-dashboard~ keeps its
+  ~display-buffer-in-side-window~ placement, ~no-other-window~ parameter,
+  and hidden mode line while ~popper~ tracks =*stax*= in
+  ~popper-open-popup-alist~ / ~popper-buried-popup-alist~ so it can be
+  toggled, hidden, or cycled.
+
 - ~stax-enable-agent-turn-adapter~: Disabled by default so individual
   agent turns are not conflated with whole queued tasks.
 
@@ -191,10 +219,10 @@ configured completion adapters without the global keymap wrapper.
 
 - ~stax-dashboard~: Open the compact =*stax*= tree buffer (=RET= visit,
   =a= annotate, =b= rebind, =d= remove entry, =x= toggle done, =v=
-  toggle done visibility, =c= child stack, =s= select stack, =u=/=^=
-  parent stack, =M-p=/=M-n= reorder, =r= reminder, =z= snooze, =e= Org
-  export, =h= HITL plan, =j= enqueue ASQ, =w= run workflow, =?= menu,
-  =g= refresh, =q= quit).
+  toggle done visibility, =c= child stack, =s= select stack, =S= toggle
+  side, =u=/=^= parent stack, =M-p=/=M-n= reorder, =r= reminder, =z=
+  snooze, =e= Org export, =h= HITL plan, =j= enqueue ASQ, =w= run
+  workflow, =?= menu, =g= refresh, =q= quit).
 
 ** Reminders and Attention Tracking
 :PROPERTIES:
