@@ -23,7 +23,7 @@
 ;;; Commentary:
 
 ;; Lightweight global wiring, keymaps, managed settings, hooks, and
-;; optional ecosystem integrations (`cmdr' and `mcpkit') for `stax'.
+;; optional ecosystem integrations (such as `mcpkit') for `stax'.
 ;; Enabling `stax-global-mode' installs `stax-global-mode-map' under
 ;; `C-c ;' without forcing eager loads unless configured, and activates
 ;; `stax-mode' cleanly once `stax' initializes.  Loading this library
@@ -56,8 +56,6 @@
 
 (declare-function stax-mode "stax" (&optional arg))
 (declare-function stax-mcp-register "stax-mcp" ())
-(declare-function cmdr-register-command "cmdr" (&rest args))
-(declare-function cmdr-cycle-register "cmdr-cycle" (&rest args))
 
 (defvar stax-mode)
 
@@ -65,11 +63,6 @@
   "When non-nil, `stax-global-mode' loads `stax' and enables `stax-mode' at once.
 When nil, `stax' initialization stays deferred until the first stax
 command runs or the `stax' feature loads."
-  :type 'boolean
-  :group 'stax)
-
-(defcustom stax-global-integrate-cmdr t
-  "When non-nil, register stax commands and cycle group when `cmdr' is loaded."
   :type 'boolean
   :group 'stax)
 
@@ -144,12 +137,6 @@ when disabled."
 (defvar stax-global--saved-settings nil
   "Saved state entries recorded before `stax-global-mode' applied settings.")
 
-(defvar stax-global--cmdr-registered nil
-  "Non-nil once `cmdr' commands have been registered for `stax'.")
-
-(defvar stax-global--cmdr-cycle-registered nil
-  "Non-nil once the `cmdr-cycle' group has been registered for `stax'.")
-
 (defvar stax-global--mcp-registered nil
   "Non-nil once `stax-mcp-register' has run for the current session.")
 
@@ -211,41 +198,6 @@ when disabled."
    stax-global--saved-settings)
   (setq stax-global--saved-settings nil))
 
-(defun stax-global--sync-cmdr ()
-  "Register `stax' commands and cycle group with `cmdr' when available."
-  (when stax-global-integrate-cmdr
-    (when (and (not stax-global--cmdr-registered)
-               (featurep 'cmdr)
-               (fboundp 'cmdr-register-command))
-      (setq stax-global--cmdr-registered t)
-      (cmdr-register-command :category 'stax
-                             :command 'stax-add-current
-                             :description "park current buffer"
-                             :transient-key "xa")
-      (cmdr-register-command :category 'stax
-                             :command 'stax-pick
-                             :description "pick from current stack"
-                             :transient-key "xp")
-      (cmdr-register-command :category 'stax
-                             :command 'stax-pick-anywhere
-                             :description "pick across all stacks"
-                             :transient-key "xf")
-      (cmdr-register-command :category 'stax
-                             :command 'stax-dashboard
-                             :description "stax dashboard"
-                             :transient-key "xd")
-      (cmdr-register-command :category 'stax
-                             :command 'stax-dispatch
-                             :description "stax dispatch menu"
-                             :transient-key "xx"))
-    (when (and (not stax-global--cmdr-cycle-registered)
-               (featurep 'cmdr-cycle)
-               (fboundp 'cmdr-cycle-register))
-      (setq stax-global--cmdr-cycle-registered t)
-      (cmdr-cycle-register :name 'stax
-                           :label "stax"
-                           :modes '(stax-dashboard-mode)))))
-
 (defun stax-global--sync-mcp ()
   "Register the `stax' MCPkit service when `mcpkit' is loaded."
   (when (and stax-global-register-mcp
@@ -253,11 +205,6 @@ when disabled."
              (featurep 'mcpkit))
     (setq stax-global--mcp-registered t)
     (stax-mcp-register)))
-
-(defun stax-global--sync-integrations ()
-  "Synchronize optional `cmdr' and `mcpkit' integrations when available."
-  (stax-global--sync-cmdr)
-  (stax-global--sync-mcp))
 
 (defun stax-global--remove-command-triggers ()
   "Remove advice triggers installed on `stax' commands."
@@ -278,14 +225,14 @@ when disabled."
         (error
          (stax-global-mode -1)
          (signal (car err) (cdr err)))))
-    (stax-global--sync-integrations)))
+    (stax-global--sync-mcp)))
 
 (defun stax-global--on-after-load (_file)
   "React to feature loads while `stax-global-mode' is active."
   (when (bound-and-true-p stax-global-mode)
     (when (and (not stax-global--initialized) (featurep 'stax))
       (stax-global--ensure-setup))
-    (stax-global--sync-integrations)))
+    (stax-global--sync-mcp)))
 
 ;;;###autoload
 (define-minor-mode stax-global-mode
@@ -302,15 +249,13 @@ when disabled."
       (seq-do (lambda (cmd)
                 (advice-add cmd :before #'stax-global--ensure-setup))
               stax-global--trigger-commands)
-      (stax-global--sync-integrations)))
+      (stax-global--sync-mcp)))
    (t
     (remove-hook 'after-load-functions #'stax-global--on-after-load)
     (stax-global--remove-command-triggers)
     (when (and stax-global--initialized (bound-and-true-p stax-mode))
       (stax-mode -1))
     (setq stax-global--initialized nil)
-    (setq stax-global--cmdr-registered nil)
-    (setq stax-global--cmdr-cycle-registered nil)
     (setq stax-global--mcp-registered nil)
     (stax-global--restore-settings))))
 

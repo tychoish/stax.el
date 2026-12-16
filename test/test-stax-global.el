@@ -26,7 +26,6 @@
   (stax-test-with-env
     (let ((orig-featurep (symbol-function 'featurep))
           (stax-global-eager-activate nil)
-          (stax-global-integrate-cmdr nil)
           (stax-global-register-mcp nil))
       (cl-letf (((symbol-function 'featurep)
                  (lambda (feature &optional subfeature)
@@ -56,7 +55,6 @@
   "Verify eager activation and `stax-global-managed-settings' restoration."
   (stax-test-with-env
     (let ((stax-global-eager-activate t)
-          (stax-global-integrate-cmdr nil)
           (stax-global-register-mcp nil)
           (stax-global-test--sample 'initial)
           (stax-global-managed-settings
@@ -76,36 +74,22 @@
           (stax-global-mode -1))
         (makunbound 'stax-global-test--unbound)))))
 
-(ert-deftest stax-global/optional-cmdr-and-mcpkit-integrations ()
-  "Verify `stax-global-mode' wires `cmdr' and `mcpkit' only when present."
+(ert-deftest stax-global/optional-mcpkit-integration ()
+  "Verify `stax-global-mode' wires `mcpkit' only when present."
   (stax-test-with-env
     (let ((orig-featurep (symbol-function 'featurep))
-          (registered-cmds nil)
-          (registered-cycles nil)
           (mcp-calls 0)
           (stax-global-eager-activate t)
-          (stax-global-integrate-cmdr t)
           (stax-global-register-mcp t))
       (cl-letf (((symbol-function 'featurep)
                  (lambda (feature &optional subfeature)
-                   (or (memq feature '(cmdr cmdr-cycle mcpkit))
+                   (or (eq feature 'mcpkit)
                        (funcall orig-featurep feature subfeature))))
-                ((symbol-function 'cmdr-register-command)
-                 (lambda (&rest args) (push args registered-cmds)))
-                ((symbol-function 'cmdr-cycle-register)
-                 (lambda (&rest args) (push args registered-cycles)))
                 ((symbol-function 'stax-mcp-register)
                  (lambda () (setq mcp-calls (1+ mcp-calls)))))
         (unwind-protect
             (progn
               (stax-global-mode 1)
-              (should (= 5 (length registered-cmds)))
-              (should (equal (seq-map (lambda (c) (plist-get c :command))
-                                      (nreverse registered-cmds))
-                             '(stax-add-current stax-pick stax-pick-anywhere
-                               stax-dashboard stax-dispatch)))
-              (should (= 1 (length registered-cycles)))
-              (should (eq (plist-get (car registered-cycles) :name) 'stax))
               (should (= 1 mcp-calls))
               ;; Repeated sync while enabled stays idempotent.
               (stax-global--on-after-load nil)
@@ -117,7 +101,6 @@
   "Verify `stax-global-merge-settings' merges and restores cleanly."
   (stax-test-with-env
     (let ((stax-global-eager-activate t)
-          (stax-global-integrate-cmdr nil)
           (stax-global-register-mcp nil))
       ;; 1. Default setting merges `stax-dashboard-mode' into existing list
       ;;    and removes only what `stax' added, keeping external additions.

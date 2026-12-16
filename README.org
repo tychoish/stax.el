@@ -104,8 +104,8 @@ Loading =stax= or =stax-global= has no global side effects.  Enable
 ~stax-global-mode~ to bind =C-c ;= globally to ~stax-command-map~, apply
 ~stax-global-managed-settings~, defer heavy loading until first command
 use (unless ~stax-global-eager-activate~ is non-nil), activate
-~stax-mode~ automatically, and wire optional ~cmdr~ and ~mcpkit~
-integrations when those features are loaded.  Alternatively, enable
+~stax-mode~ automatically, and wire optional ~mcpkit~
+integration when that feature is loaded.  Alternatively, enable
 ~stax-mode~ directly to start selected-window attention tracking,
 periodic reminder evaluation, exit flushing via ~kill-emacs-hook~, and
 configured completion adapters without the global keymap wrapper.
@@ -153,9 +153,6 @@ configured completion adapters without the global keymap wrapper.
   ~(popper-reference-buffers)~) whose items are merged via ~add-to-list~
   instead of replacing existing entries, and removed cleanly on disable.
 
-- ~stax-global-integrate-cmdr~: Register commands and dashboard cycle
-  group with ~cmdr~ when loaded.
-
 - ~stax-global-register-mcp~: Register the ~stax~ MCPkit service when
   ~mcpkit~ is loaded.
 
@@ -188,8 +185,8 @@ configured completion adapters without the global keymap wrapper.
   If =*stax*= is currently selected when the timer fires, the timer
   re-arms instead of closing the pane underfoot.
 
-- ~popper~ compatibility: When ~popper-display-control~ is ~nil~ (as
-  configured by ~cmdr~) and ~stax-dashboard-mode~ is listed in
+- ~popper~ compatibility: When ~popper-display-control~ is ~nil~
+  and ~stax-dashboard-mode~ is listed in
   ~popper-reference-buffers~, ~stax-ui-show-dashboard~ keeps its
   ~display-buffer-in-side-window~ placement, ~no-other-window~ parameter,
   and hidden mode line while ~popper~ tracks =*stax*= in
