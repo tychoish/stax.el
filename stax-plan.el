@@ -60,7 +60,12 @@
 (declare-function agent-shell-queue-add "agent-shell-queue-core" (prompt buf &optional background delay-before delay-after from-id))
 (declare-function agent-shell-queue-add-directory "agent-shell-queue-core" (prompt dir &optional background delay-before delay-after))
 (declare-function agent-shell-queue-add-unassigned "agent-shell-queue-core" (prompt &optional background delay-before delay-after))
+(declare-function agent-shell-queue-enqueue-with-spec "agent-shell-queue-core" (&rest args))
 (declare-function agent-shell-queue-item-id "agent-shell-queue-core" (item))
+(declare-function agent-shell-queue-train-activate "agent-shell-queue-train" (train-id &rest args))
+(declare-function agent-shell-queue-train-status "agent-shell-queue-train" (train-id))
+(declare-function agent-shell-queue-dispatcher-run-pass "agent-shell-queue-dispatcher" (&rest args))
+(declare-function agent-shell-queue-find-dispatch "agent-shell-queue-dispatcher" (dispatch-token))
 
 (declare-function agent-shell-workflow-train-instantiate-denote-plan "agent-shell-workflow-train" (plan-id next-tasks &rest _))
 (declare-function agent-shell-workflow-review-read-diff-review-file "agent-shell-workflow-review" (review-file &optional repo-root))
@@ -582,10 +587,21 @@ This command is interactive-only and must never be exposed via MCP."
             (message "stax: signed off %s" (file-name-nondirectory abs-file)))
           entry)))))
 
-(defun stax-plan--enqueue-asq (prompt &optional buffer dir)
+(defun stax-plan--enqueue-asq (prompt &optional buffer dir shell-spec dependencies)
   "Enqueue PROMPT into `agent-shell-queue' targeting BUFFER or DIR.
+Optional SHELL-SPEC and DEPENDENCIES are forwarded to
+`agent-shell-queue-enqueue-with-spec' when available.
 Signals `user-error' if `agent-shell-queue' is unavailable."
   (cond
+   ((and (or shell-spec dependencies)
+         (fboundp 'agent-shell-queue-enqueue-with-spec))
+    (agent-shell-queue-enqueue-with-spec
+     :args prompt
+     :buffer (when (and buffer (buffer-live-p buffer)) buffer)
+     :dir (when (and (stringp dir) (not (string-empty-p dir)))
+            (expand-file-name dir))
+     :shell-spec shell-spec
+     :dependencies dependencies))
    ((and buffer (buffer-live-p buffer) (fboundp 'agent-shell-queue-add))
     (agent-shell-queue-add prompt buffer))
    ((and (stringp dir)
@@ -596,6 +612,12 @@ Signals `user-error' if `agent-shell-queue' is unavailable."
     (agent-shell-queue-add-unassigned prompt))
    ((fboundp 'agent-shell-queue-add-directory)
     (agent-shell-queue-add-directory prompt default-directory))
+   ((fboundp 'agent-shell-queue-enqueue-with-spec)
+    (agent-shell-queue-enqueue-with-spec
+     :args prompt
+     :buffer (when (and buffer (buffer-live-p buffer)) buffer)
+     :dir (when (and (stringp dir) (not (string-empty-p dir)))
+            (expand-file-name dir))))
    (t
     (user-error "Package `agent-shell-queue' is not available"))))
 
@@ -634,7 +656,11 @@ nil and called interactively, prompts for a short feedback note."
          (entry (stax-plan--find-entry-by-plan (stax-ensure-loaded) abs-file plan-id))
          (dir (or (when entry (plist-get (stax-entry-target entry) :directory))
                   (file-name-directory abs-file)))
-         (item (stax-plan--enqueue-asq prompt target-buf dir)))
+         (rev-spec (list :strategy (if target-buf 'reuse 'new)
+                         :dir dir
+                         :display :foreground
+                         :context-policy 'fresh))
+         (item (stax-plan--enqueue-asq prompt target-buf dir rev-spec)))
     (stax-plan-park abs-file :stage "revise" :status 'active)
     (when (called-interactively-p 'any)
       (message "stax: queued revision for plan %s" plan-id))
@@ -832,30 +858,67 @@ PROFILE]'."
                        plan-id next-tasks
                        :profile eff-profile
                        :worktree worktree)))
+             (train-id (and (listp train) (plist-get train :id)))
+             (live-train (and train-id
+                              (fboundp 'agent-shell-queue-train-status)
+                              (agent-shell-queue-train-status train-id)))
+             (dispatcher-ready (and live-train
+                                    (fboundp 'agent-shell-queue-train-activate)
+                                    (fboundp 'agent-shell-queue-dispatcher-run-pass)))
+             (shell-spec (list :strategy 'new
+                               :dir worktree
+                               :providers (list eff-profile)
+                               :display :background
+                               :context-policy 'fresh))
              (enqueued
-              (seq-map
-               (lambda (task)
-                 (let* ((tid (plist-get task :id))
-                        (ttitle (plist-get task :title))
-                        (prompt (format "Execute bounded task %s%s from Denote plan %s (%s) with profile %s. Read only the plan, this task, and cited files; update task state and LOGBOOK; stop."
-                                        tid
-                                        (if (and (stringp ttitle)
-                                                 (not (string-empty-p ttitle)))
-                                            (format " (%s)" ttitle)
-                                          "")
-                                        plan-id abs-file eff-profile))
-                        (item (stax-plan--enqueue-asq prompt nil worktree))
-                        (item-id (or (and (fboundp 'agent-shell-queue-item-id)
-                                          (ignore-errors (agent-shell-queue-item-id item)))
-                                     (and (listp item) (plist-get item :id)))))
-                   (setf (map-elt stax-plan--enqueued-tasks
-                                  (or item-id (cons plan-id tid)))
-                         (list :plan-id plan-id
-                               :task-id tid
-                               :profile eff-profile
-                               :item-id item-id))
-                   (list :plan-id plan-id :task-id tid :item-id item-id :item item)))
-               round-one-tasks)))
+              (if dispatcher-ready
+                  (progn
+                    (agent-shell-queue-train-activate
+                     train-id :expected-revision (plist-get live-train :revision))
+                    (let ((pass (agent-shell-queue-dispatcher-run-pass :reschedule t)))
+                      (seq-map
+                       (lambda (eff)
+                         (let* ((tid (plist-get eff :task-id))
+                                (dtok (plist-get eff :dispatch-token))
+                                (found (when (fboundp 'agent-shell-queue-find-dispatch)
+                                         (agent-shell-queue-find-dispatch dtok)))
+                                (item-id (plist-get (plist-get found :item) :queue-item-id)))
+                           (setf (map-elt stax-plan--enqueued-tasks
+                                          (or item-id (cons plan-id tid)))
+                                 (list :plan-id plan-id
+                                       :task-id tid
+                                       :profile eff-profile
+                                       :dispatch-token dtok
+                                       :item-id item-id))
+                           (list :plan-id plan-id :task-id tid
+                                 :dispatch-token dtok :item-id item-id)))
+                       (seq-filter (lambda (eff)
+                                     (equal (plist-get eff :train-id) train-id))
+                                   (plist-get pass :effects)))))
+                (seq-map
+                 (lambda (task)
+                   (let* ((tid (plist-get task :id))
+                          (ttitle (plist-get task :title))
+                          (prompt (format "Execute bounded task %s%s from Denote plan %s (%s) with profile %s. Read only the plan, this task, and cited files; update task state and LOGBOOK; stop."
+                                          tid
+                                          (if (and (stringp ttitle)
+                                                   (not (string-empty-p ttitle)))
+                                              (format " (%s)" ttitle)
+                                            "")
+                                          plan-id abs-file eff-profile))
+                          (item (stax-plan--enqueue-asq
+                                 prompt nil worktree shell-spec))
+                          (item-id (or (and (fboundp 'agent-shell-queue-item-id)
+                                            (ignore-errors (agent-shell-queue-item-id item)))
+                                       (and (listp item) (plist-get item :id)))))
+                     (setf (map-elt stax-plan--enqueued-tasks
+                                    (or item-id (cons plan-id tid)))
+                           (list :plan-id plan-id
+                                 :task-id tid
+                                 :profile eff-profile
+                                 :item-id item-id))
+                     (list :plan-id plan-id :task-id tid :item-id item-id :item item)))
+                 round-one-tasks))))
         (stax-plan--set-execution-status abs-file "in-progress")
         (let ((entry (stax-plan-park abs-file
                                      :repo-root worktree
@@ -983,7 +1046,11 @@ targets a live `agent-shell' buffer.  Returns newly enqueued keys/IDs."
                                                   (not (string-empty-p hunk)))
                                          (format "Diff hunk:\n%s" hunk))))
                            "\n"))
-                  (item (stax-plan--enqueue-asq prompt buffer root))
+                  (rev-spec (list :strategy (if buffer 'reuse 'new)
+                                  :dir (or root default-directory)
+                                  :display :background
+                                  :context-policy 'continue))
+                  (item (stax-plan--enqueue-asq prompt buffer root rev-spec))
                   (item-id (or (and (fboundp 'agent-shell-queue-item-id)
                                     (ignore-errors (agent-shell-queue-item-id item)))
                                (and (listp item) (plist-get item :id)))))
