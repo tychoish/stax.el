@@ -53,6 +53,13 @@
 (autoload 'stax-dispatch "stax-ui" nil t)
 (autoload 'stax-mode "stax" nil t)
 (autoload 'stax-mcp-register "stax-mcp" nil t)
+(autoload 'stax-plan-signoff "stax-plan" nil t)
+(autoload 'stax-plan-revise "stax-plan" nil t)
+(autoload 'stax-plan-start "stax-plan" nil t)
+(autoload 'stax-plan-submit-review "stax-plan" nil t)
+(autoload 'stax-plan-park-for-review "stax-plan" nil t)
+(autoload 'stax-plan-check-commit-policy-command "stax-plan" nil t)
+(autoload 'stax-plan-dispatch "stax-plan" nil t)
 
 (declare-function stax-mode "stax" (&optional arg))
 (declare-function stax-mcp-register "stax-mcp" ())
@@ -105,6 +112,11 @@ when disabled."
   "e" #'stax-export-capture
   "h" #'stax-export-hitl-plan
   "m" #'stax-mode
+  "P" #'stax-plan-dispatch
+  "S" #'stax-plan-signoff
+  "R" #'stax-plan-revise
+  "G" #'stax-plan-start
+  "V" #'stax-plan-submit-review
   "?" #'stax-dispatch)
 
 ;;;###autoload
@@ -128,7 +140,14 @@ when disabled."
     stax-export
     stax-export-capture
     stax-export-hitl-plan
-    stax-dispatch)
+    stax-dispatch
+    stax-plan-signoff
+    stax-plan-revise
+    stax-plan-start
+    stax-plan-submit-review
+    stax-plan-park-for-review
+    stax-plan-check-commit-policy-command
+    stax-plan-dispatch)
   "Interactive commands that trigger full `stax' setup when invoked.")
 
 (defvar stax-global--initialized nil

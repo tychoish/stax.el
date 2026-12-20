@@ -46,6 +46,7 @@
 (require 'stax-adapters)
 (require 'stax-export)
 (require 'stax-ui)
+(require 'stax-plan)
 
 (autoload 'stax-mcp-register "stax-mcp" nil t)
 (autoload 'stax-mcp-start "stax-mcp" nil t)

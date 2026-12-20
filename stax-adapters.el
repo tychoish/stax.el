@@ -48,6 +48,7 @@
 (declare-function agent-shell-workflow-spec-id "agent-shell-workflow" (spec))
 (declare-function agent-shell-subscribe-to "agent-shell" (&rest args))
 (declare-function agent-shell-unsubscribe "agent-shell" (&rest args))
+(declare-function stax-plan--on-diff-review-verdict "stax-plan" (&rest _args))
 
 (defcustom stax-enable-compilation-adapter t
   "When non-nil, observe `compilation-finish-functions' when active."
@@ -63,6 +64,11 @@
   "When non-nil, subscribe to `agent-shell' turn-complete events.
 Disabled by default because a single agent turn is distinct from an
 entire queued item or finished conversation."
+  :type 'boolean
+  :group 'stax)
+
+(defcustom stax-enable-diff-review-adapter t
+  "When non-nil, observe `diff-review--set-verdict' when active."
   :type 'boolean
   :group 'stax)
 
@@ -296,6 +302,14 @@ WORKFLOW-ID names a registered workflow; prompts via
       (user-error "No workflow specified"))
     (agent-shell-workflow-dispatch id :context-dir dir)))
 
+(defun stax--on-diff-review-load (_file)
+  "Install `diff-review--set-verdict' advice once `diff-review' loads."
+  (when (and stax--adapters-active
+             stax-enable-diff-review-adapter
+             (fboundp 'diff-review--set-verdict))
+    (advice-add 'diff-review--set-verdict
+                :after #'stax-plan--on-diff-review-verdict)))
+
 (defun stax-enable-adapters ()
   "Install enabled completion adapters and custom providers."
   (unless stax--adapters-active
@@ -305,6 +319,11 @@ WORKFLOW-ID names a registered workflow; prompts via
       (add-hook 'compilation-finish-functions #'stax--on-compilation-finish))
     (when stax-enable-asq-adapter
       (add-hook 'agent-shell-queue-item-done-hook #'stax--on-asq-item-done))
+    (when stax-enable-diff-review-adapter
+      (add-hook 'after-load-functions #'stax--on-diff-review-load)
+      (when (fboundp 'diff-review--set-verdict)
+        (advice-add 'diff-review--set-verdict
+                    :after #'stax-plan--on-diff-review-verdict)))
     (when (and stax-enable-agent-turn-adapter stax--tree)
       (seq-do (lambda (entry)
                 (when-let* ((bname (plist-get (stax-entry-target entry) :buffer-name))
@@ -326,6 +345,8 @@ WORKFLOW-ID names a registered workflow; prompts via
   (remove-hook 'compilation-start-hook #'stax--on-compilation-start)
   (remove-hook 'compilation-finish-functions #'stax--on-compilation-finish)
   (remove-hook 'agent-shell-queue-item-done-hook #'stax--on-asq-item-done)
+  (remove-hook 'after-load-functions #'stax--on-diff-review-load)
+  (advice-remove 'diff-review--set-verdict #'stax-plan--on-diff-review-verdict)
   (seq-do #'stax-detach-agent-turn-buffer
           (map-keys stax--agent-turn-subscriptions))
   (clrhash stax--compilation-generations)

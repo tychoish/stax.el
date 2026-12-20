@@ -56,6 +56,17 @@
 (declare-function stax-enqueue-entry-asq "stax" (&optional entry-id))
 (declare-function stax-run-entry-workflow "stax" (&optional entry-id))
 (declare-function stax-mode "stax" (&optional arg))
+(declare-function stax-plan-signoff "stax-plan" (&optional plan-file force accept-defaults))
+(declare-function stax-plan-revise "stax-plan" (&optional plan-file feedback-buf))
+(declare-function stax-plan-start "stax-plan" (&optional plan-file profile))
+(declare-function stax-plan-submit-review "stax-plan" (&optional review-file plan-id))
+(declare-function stax-plan-dispatch "stax-plan" ())
+
+(autoload 'stax-plan-signoff "stax-plan" nil t)
+(autoload 'stax-plan-revise "stax-plan" nil t)
+(autoload 'stax-plan-start "stax-plan" nil t)
+(autoload 'stax-plan-submit-review "stax-plan" nil t)
+(autoload 'stax-plan-dispatch "stax-plan" nil t)
 
 (defconst stax-dashboard-buffer-name "*stax*"
   "Buffer name for the stax compact dashboard.")
@@ -243,6 +254,22 @@ and refreshes the dashboard when open."
       (stax-dashboard-refresh-if-visible)
       choice)))
 
+(defun stax-ui--entry-annotation (entry)
+  "Return display annotation for ENTRY, adding question count when present."
+  (let* ((note (or (stax-entry-annotation entry) ""))
+         (qcount (plist-get (stax-entry-target entry) :question-count))
+         (qtag (when (and (integerp qcount)
+                          (> qcount 0)
+                          (not (string-match-p (format "\\b%dq\\b" qcount) note)))
+                 (format "%dq" qcount))))
+    (cond
+     ((and qtag (not (string-empty-p note)))
+      (format "%s  %s" qtag note))
+     (qtag
+      qtag)
+     (t
+      note))))
+
 (defun stax-ui--build-pick-candidates (tree stack-id &optional include-nav)
   "Build ACR triples `(DISPLAY ANNOTATION . TARGET)' for STACK-ID in TREE.
 Disambiguates duplicate entry labels using entry IDs while keeping
@@ -265,7 +292,7 @@ When INCLUDE-NAV is non-nil, includes parent and child stack targets."
                                  (format "%s [%s]" lbl eid)
                                lbl))
                     (badge (substring-no-properties (stax--status-badge e)))
-                    (note (stax-entry-annotation e))
+                    (note (stax-ui--entry-annotation e))
                     (ann (if (string-empty-p note)
                              badge
                            (format "%s  %s" badge note))))
@@ -361,7 +388,7 @@ or nil."
                                     (format "%s [%s]" lbl eid)
                                   lbl))
                        (badge (substring-no-properties (stax--status-badge e)))
-                       (note (stax-entry-annotation e))
+                       (note (stax-ui--entry-annotation e))
                        (ann (if (string-empty-p note)
                                 badge
                               (format "%s  %s" badge note))))
@@ -429,7 +456,7 @@ or nil."
         (seq-do
          (lambda (entry)
            (let ((e-start (point))
-                 (note (stax-entry-annotation entry))
+                 (note (stax-ui--entry-annotation entry))
                  (ctx (stax-entry-status-context entry)))
              (insert e-indent
                      (stax--entry-icon entry)
@@ -781,6 +808,11 @@ or nil."
     (keymap-set m "M-p" #'stax-dashboard-move-up)
     (keymap-set m "M-n" #'stax-dashboard-move-down)
     (keymap-set m "g" #'stax-dashboard-refresh)
+    (keymap-set m "P" #'stax-plan-dispatch)
+    (keymap-set m "S" #'stax-plan-signoff)
+    (keymap-set m "R" #'stax-plan-revise)
+    (keymap-set m "G" #'stax-plan-start)
+    (keymap-set m "V" #'stax-plan-submit-review)
     (keymap-set m "?" #'stax-dispatch)
     m)
   "Keymap for `stax-dashboard-mode'.")
