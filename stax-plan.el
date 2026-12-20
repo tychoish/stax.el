@@ -50,10 +50,28 @@
 
 (declare-function denote-mcp-plan-unresolved-questions "denote-workflow-plan" (file))
 (declare-function denote-mcp-plan-question-summary "denote-workflow-plan" (file))
-(declare-function denote-mcp-plan-accept-default-questions "denote-workflow-plan" (file &optional include-optional))
 (declare-function denote-mcp-plan-set-execution-status "denote-workflow-plan" (file status))
 (declare-function denote-mcp-plan-next-tasks "denote-workflow-plan" (file))
 (declare-function denote-mcp-plan-resolve-target "denote-workflow-plan" (&optional identifier))
+
+(declare-function stax-hitl-ensure-domain "stax-hitl" ())
+(declare-function stax-hitl-find-denote-plan "stax-hitl" (plan-file &optional directory))
+(declare-function stax-hitl-plan-from-denote "stax-hitl" (plan-file &rest args))
+(declare-function stax-hitl-sync-denote-decisions "stax-hitl" (plan))
+(declare-function hitl-plan-execute "hitl-plan" (plan &optional only-op limit))
+(declare-function hitl-plan-status "hitl-plan" (plan))
+(declare-function hitl-plan-steps "hitl-plan" (plan))
+(declare-function hitl-plan-step-status "hitl-plan" (step))
+(declare-function hitl-plan-step-message "hitl-plan" (step))
+(declare-function hitl-plan-step-op "hitl-plan" (step))
+(declare-function hitl-plan-op-name "hitl-plan" (op))
+(declare-function hitl-plan-review "hitl-plan-ui" (plan-or-id &optional display))
+
+(autoload 'stax-hitl-ensure-domain "stax-hitl" nil nil)
+(autoload 'stax-hitl-find-denote-plan "stax-hitl" nil nil)
+(autoload 'stax-hitl-plan-from-denote "stax-hitl" nil t)
+(autoload 'stax-hitl-sync-denote-decisions "stax-hitl" nil nil)
+(autoload 'hitl-plan-review "hitl-plan-ui" nil t)
 
 (declare-function agent-shell--resolved-agent-configs "agent-shell" ())
 
@@ -418,82 +436,16 @@ REPO-ROOT, and RANGE populate entry target metadata and annotation."
        (t
         (user-error "No plan file found")))))))
 
-(defun stax-plan--accept-default-questions (file &optional include-optional)
-  "Resolve defaulted QUESTION headings in FILE.
-When INCLUDE-OPTIONAL is non-nil, also accept optional questions."
-  (if (fboundp 'denote-mcp-plan-accept-default-questions)
-      (denote-mcp-plan-accept-default-questions file include-optional)
-    (with-current-buffer (find-file-noselect file)
-      (save-excursion
-        (save-restriction
-          (widen)
-          (let ((accepted 0)
-                (remaining 0))
-            (org-map-entries
-             (lambda ()
-               (when (or (equal (org-get-todo-state) "QUESTION")
-                         (looking-at-p "^\\*+ +QUESTION\\(?:[ \t]\\|$\\)"))
-                 (let* ((tags (org-get-tags nil t))
-                        (opt-raw (org-entry-get (point) "OPTIONAL"))
-                        (opt-val (and opt-raw (string-trim opt-raw)))
-                        (optional-p (or (and (member "optional" tags) t)
-                                        (and opt-val
-                                             (not (string-empty-p opt-val))
-                                             (not (member (downcase opt-val)
-                                                          '("nil" "no" "false"))))))
-                        (def-raw (org-entry-get (point) "DEFAULT"))
-                        (def-val (and def-raw (not (string-empty-p (string-trim def-raw)))
-                                      (string-trim def-raw)))
-                        (note (cond
-                               (def-val (format "Accepted default: %s" def-val))
-                               ((and include-optional optional-p)
-                                "Optional question deferred/accepted")
-                               (t nil))))
-                   (if (null note)
-                       (setq remaining (1+ remaining))
-                     (save-excursion
-                       (if (member "ANSWERED" (and (boundp 'org-todo-keywords-1)
-                                                   org-todo-keywords-1))
-                           (let ((mark-active nil))
-                             (org-todo "ANSWERED"))
-                         (beginning-of-line)
-                         (when (looking-at "^\\(\\*+ +\\)QUESTION\\b")
-                           (replace-match "\\1ANSWERED")))
-                       (save-restriction
-                         (org-narrow-to-subtree)
-                         (let ((log-entry (format "- State \"ANSWERED\" from \"QUESTION\" %s \\\\\n  %s\n"
-                                                  (format-time-string "[%Y-%m-%d %a %H:%M]")
-                                                  note))
-                               (sec-end (save-excursion
-                                          (forward-line 1)
-                                          (if (re-search-forward "^\\*+ " nil t)
-                                              (match-beginning 0)
-                                            (point-max)))))
-                           (goto-char (point-min))
-                           (if (re-search-forward "^:LOGBOOK:[ \t]*\n" sec-end t)
-                               (insert log-entry)
-                             (org-end-of-meta-data nil)
-                             (unless (bolp)
-                               (insert "\n"))
-                             (insert ":LOGBOOK:\n" log-entry ":END:\n")))))
-                     (setq accepted (1+ accepted))))))
-             nil 'file)
-            (when (buffer-modified-p)
-              (let ((save-silently t))
-                (save-buffer)))
-            (list :accepted accepted
-                  :remaining remaining
-                  :file (buffer-file-name))))))))
-
 ;;;###autoload
 (defun stax-plan-signoff (&optional plan-file force accept-defaults)
-  "Human review-gate signoff for PLAN-FILE.
-Refuses unsaved buffers unless interactively saved first.  When
-ACCEPT-DEFAULTS is non-nil (or offered interactively when no required
-questions remain), accepts optional/defaulted questions.  Refuses with
-`user-error' if required unresolved questions remain unless FORCE is
-non-nil (`\\[universal-argument]').  Sets `#+execution_status: approved',
-records a LOGBOOK note, and updates the stax entry.
+  "Human review-gate signoff for PLAN-FILE via `hitl-plan'.
+Refuses unsaved buffers unless interactively saved first.  Interactive
+callers without FORCE open or resume the projected `stax' `hitl-plan' in
+`hitl-plan-review'.  Non-interactive callers (or FORCE via
+`\\[universal-argument]') execute the projected plan through
+`hitl-plan-execute', auto-applying `assume-default' decisions when
+ACCEPT-DEFAULTS is non-nil and blocking with `user-error' if any
+`must-stop' required questions remain unless FORCE is non-nil.
 
 This command is interactive-only and must never be exposed via MCP."
   (interactive (list nil current-prefix-arg nil))
@@ -508,93 +460,49 @@ This command is interactive-only and must never be exposed via MCP."
               (save-buffer))
           (user-error "Plan buffer %s has unsaved edits; save before signing off"
                       (buffer-name buf)))))
-    (let* ((meta (stax-plan--read-metadata abs-file))
-           (prev-status (or (plist-get meta :execution-status) "proposed"))
-           (summary (stax-plan--question-summary abs-file))
-           (opt-count (or (plist-get summary :optional) 0))
-           (def-count (or (plist-get summary :with-default) 0))
-           (req-before (or (plist-get summary :required) 0)))
-      (cond
-       (accept-defaults
-        (stax-plan--accept-default-questions abs-file t))
-       ((and interactive-p
-             (zerop req-before)
-             (or (> opt-count 0) (> def-count 0))
-             (y-or-n-p (format "Accept %d optional/defaulted question(s) before signoff? "
-                               (+ opt-count def-count))))
-        (stax-plan--accept-default-questions abs-file t)))
-      (let* ((remaining (stax-plan--unresolved-questions abs-file))
-             (required-list (seq-filter (lambda (q)
-                                          (and (not (plist-get q :optional))
-                                               (not (plist-get q :default))))
-                                        remaining))
-             (req-count (length required-list)))
-        (when (and (> req-count 0) (not force))
-          (user-error "Cannot sign off %s: %d required unresolved question(s) remain"
-                      (file-name-nondirectory abs-file) req-count))
-        (stax-plan--set-execution-status abs-file "approved")
-        (let ((actor (or (and (stringp user-login-name)
-                              (not (string-empty-p user-login-name))
-                              user-login-name)
-                         "human"))
-              (log-note (if (> req-count 0)
-                            (format "Signed off by %s (force override: %d required question(s) unresolved)"
-                                    (or user-login-name "human") req-count)
-                          (format "Signed off by %s" (or user-login-name "human")))))
-          (with-current-buffer (find-file-noselect abs-file)
-            (save-excursion
-              (save-restriction
-                (widen)
-                (goto-char (point-min))
-                (let ((heading-pos (or (and (re-search-forward "^\\* Execution Plan\\b" nil t)
-                                            (line-beginning-position))
-                                       (progn
-                                         (goto-char (point-min))
-                                         (and (re-search-forward "^\\* " nil t)
-                                              (line-beginning-position)))))
-                      (entry-text (format "- State \"approved\" from %S %s \\\\\n  %s\n"
-                                          prev-status
-                                          (format-time-string "[%Y-%m-%d %a %H:%M]")
-                                          log-note)))
-                  (if heading-pos
-                      (progn
-                        (goto-char heading-pos)
-                        (org-narrow-to-subtree)
-                        (let ((sec-end (save-excursion
-                                         (forward-line 1)
-                                         (if (re-search-forward "^\\*+ " nil t)
-                                             (match-beginning 0)
-                                           (point-max)))))
-                          (goto-char (point-min))
-                          (if (re-search-forward "^:LOGBOOK:[ \t]*\n" sec-end t)
-                              (insert entry-text)
-                            (org-end-of-meta-data nil)
-                            (unless (bolp)
-                              (insert "\n"))
-                            (insert ":LOGBOOK:\n" entry-text ":END:\n"))))
-                    (goto-char (point-max))
-                    (unless (bolp)
-                      (insert "\n"))
-                    (insert ":LOGBOOK:\n" entry-text ":END:\n")))
-                (when (buffer-modified-p)
-                  (let ((save-silently t))
-                    (save-buffer)))))
-            (ignore actor)))
-        (let ((entry (stax-plan-park abs-file
-                                     :annotation "[approved]"
-                                     :status 'finished)))
-          (when interactive-p
-            (message "stax: signed off %s" (file-name-nondirectory abs-file)))
-          entry)))))
+    (stax-hitl-ensure-domain)
+    (if (and interactive-p (not force))
+        (let ((plan (or (stax-hitl-find-denote-plan abs-file)
+                        (stax-hitl-plan-from-denote
+                         abs-file :accept-defaults t))))
+          (when (fboundp 'hitl-plan-review)
+            (hitl-plan-review plan))
+          plan)
+      (let ((plan (stax-hitl-plan-from-denote
+                   abs-file
+                   :accept-defaults accept-defaults
+                   :force force)))
+        (hitl-plan-execute plan)
+        (stax-hitl-sync-denote-decisions plan)
+        (if (eq (hitl-plan-status plan) 'complete)
+            (or (stax-plan--find-entry-by-plan (stax-ensure-loaded) abs-file)
+                (stax-plan-park abs-file
+                                :annotation "[approved]"
+                                :status 'finished))
+          (let* ((steps (hitl-plan-steps plan))
+                 (failed (seq-find (lambda (s)
+                                     (eq (hitl-plan-step-status s) 'failed))
+                                   steps))
+                 (waiting-count
+                  (seq-count (lambda (s)
+                               (and (eq (hitl-plan-op-name (hitl-plan-step-op s))
+                                        'decide)
+                                    (eq (hitl-plan-step-status s) 'waiting)))
+                             steps)))
+            (if failed
+                (user-error "%s" (or (hitl-plan-step-message failed)
+                                     "Plan signoff failed"))
+              (user-error "Cannot sign off %s: %d required unresolved question(s) remain"
+                          (file-name-nondirectory abs-file)
+                          waiting-count))))))))
 
 (defun stax-plan--enqueue-asq (prompt &optional buffer dir shell-spec dependencies)
   "Enqueue PROMPT into `agent-shell-queue' targeting BUFFER or DIR.
-Optional SHELL-SPEC and DEPENDENCIES are forwarded to
-`agent-shell-queue-enqueue-with-spec' when available.
-Signals `user-error' if `agent-shell-queue' is unavailable."
+Prefers `agent-shell-queue-enqueue-with-spec', forwarding SHELL-SPEC and
+DEPENDENCIES when provided.  Signals `user-error' if `agent-shell-queue'
+is unavailable."
   (cond
-   ((and (or shell-spec dependencies)
-         (fboundp 'agent-shell-queue-enqueue-with-spec))
+   ((fboundp 'agent-shell-queue-enqueue-with-spec)
     (agent-shell-queue-enqueue-with-spec
      :args prompt
      :buffer (when (and buffer (buffer-live-p buffer)) buffer)
@@ -612,12 +520,6 @@ Signals `user-error' if `agent-shell-queue' is unavailable."
     (agent-shell-queue-add-unassigned prompt))
    ((fboundp 'agent-shell-queue-add-directory)
     (agent-shell-queue-add-directory prompt default-directory))
-   ((fboundp 'agent-shell-queue-enqueue-with-spec)
-    (agent-shell-queue-enqueue-with-spec
-     :args prompt
-     :buffer (when (and buffer (buffer-live-p buffer)) buffer)
-     :dir (when (and (stringp dir) (not (string-empty-p dir)))
-            (expand-file-name dir))))
    (t
     (user-error "Package `agent-shell-queue' is not available"))))
 

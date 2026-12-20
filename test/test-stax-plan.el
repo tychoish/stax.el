@@ -123,13 +123,21 @@ and EXTRA-TASKS appends task headings."
           (goto-char (point-max))
           (insert "\nunsaved line\n"))
         (should-error (stax-plan-signoff plan-file) :type 'user-error)
-        ;; Interactive save prompt saves and then hits required-question guard.
-        (cl-letf (((symbol-function 'y-or-n-p)
-                   (lambda (prompt)
-                     (string-match-p "Save modified buffer" prompt))))
-          (should-error (call-interactively #'stax-plan-signoff) :type 'user-error))
-        (should-not (buffer-modified-p buf)))
-      ;; Accepting defaults resolves Defaulted choice, leaving 1 required open.
+        ;; Interactive call saves buffer and hands off to hitl-plan-review.
+        (let ((reviewed-plan nil))
+          (cl-letf (((symbol-function 'y-or-n-p)
+                     (lambda (prompt)
+                       (string-match-p "Save modified buffer" prompt)))
+                    ((symbol-function 'hitl-plan-review)
+                     (lambda (plan &optional _display)
+                       (setq reviewed-plan plan))))
+            (call-interactively #'stax-plan-signoff))
+          (should-not (buffer-modified-p buf))
+          (should (hitl-plan-p reviewed-plan))
+          (should (eq (hitl-plan-domain reviewed-plan) 'stax))
+          (should (equal (plist-get (hitl-plan-metadata reviewed-plan) :denote-file)
+                         (expand-file-name plan-file)))))
+      ;; Accepting defaults resolves Defaulted choice, blocking on must-stop required question.
       (should-error (stax-plan-signoff plan-file nil t) :type 'user-error)
       (with-current-buffer buf
         (should (string-match-p "Accepted default: option-a" (buffer-string))))
@@ -140,7 +148,26 @@ and EXTRA-TASKS appends task headings."
         (with-current-buffer buf
           (goto-char (point-min))
           (should (re-search-forward "^#\\+execution_status: approved$" nil t))
-          (should (string-match-p "force override: 1 required question" (buffer-string))))))))
+          (should (string-match-p "force override: 1 required question" (buffer-string)))))
+      ;; Plan with only assume-default questions signs off cleanly without force.
+      (let* ((auto-dir (expand-file-name "auto" stax-test-dir))
+             (_ (make-directory auto-dir t))
+             (auto-file (stax-plan-test--write-plan
+                         auto-dir "proposed"
+                         (concat "** QUESTION Defaulted choice?\n"
+                                 ":PROPERTIES:\n"
+                                 ":DEFAULT: yes\n"
+                                 ":END:\n")))
+             (auto-buf (find-file-noselect auto-file)))
+        (push auto-buf stax-test-buffers)
+        (let ((entry (stax-plan-signoff auto-file nil t)))
+          (should (equal (stax-entry-annotation entry) "[approved]"))
+          (should (eq (stax-entry-status entry) 'finished))
+          (with-current-buffer auto-buf
+            (should (string-match-p "^#\\+execution_status: approved$"
+                                    (buffer-string)))
+            (should (string-match-p "Accepted default: yes"
+                                    (buffer-string)))))))))
 
 (ert-deftest stax-plan/revise-enqueues-bounded-asq-prompt ()
   "Verify `stax-plan-revise' enqueues bounded feedback prompt or errors cleanly."

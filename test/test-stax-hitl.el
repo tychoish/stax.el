@@ -39,6 +39,9 @@
                    (push agent-shell-workflow-debounce-interval debounce-policies)
                    (push arguments workflow-calls)))
                 ((symbol-function 'agent-shell-queue-add)
+                 (lambda (&rest _)
+                   (error "Legacy agent-shell-queue-add should not be called")))
+                ((symbol-function 'agent-shell-queue-enqueue-with-spec)
                  (lambda (&rest arguments) (push arguments prompt-calls))))
         (stax-hitl-setup)
         (let* ((result (hitl-plan-mcp-create
@@ -75,8 +78,13 @@
           (should (equal debounce-policies '(nil nil)))
           (should (= (length workflow-calls) 2))
           (should (= (length prompt-calls) 2))
-          (should (equal (car prompt-calls)
-                         (list "Summarize the findings" shell)))
+          (should (equal (plist-get (car prompt-calls) :args)
+                         "Summarize the findings"))
+          (should (eq (plist-get (car prompt-calls) :buffer) shell))
+          (should (equal (plist-get (car prompt-calls) :dir) stax-test-dir))
+          (should (equal (plist-get (car prompt-calls) :shell-spec)
+                         (list :strategy 'reuse :dir stax-test-dir
+                               :display :background)))
           (let ((call (car workflow-calls)))
             (should (eq (car call) 'investigate))
             (should (equal (plist-get (cdr call) :args)
@@ -303,6 +311,196 @@
           (hitl-plan-execute plan)
           (should (equal compiled-cmd "echo ok"))
           (should-not (stax-get-entry stax-test-tree (stax-entry-id e1))))))))
+
+(defun stax-hitl-test--write-denote-plan (dir &optional status questions-org)
+  "Create a sample Denote plan file in DIR for `stax-hitl' tests."
+  (let ((file (expand-file-name
+               "20261220T152825--hitl-denote-plan__emacs_agent_plan.org"
+               dir)))
+    (with-temp-file file
+      (insert "#+title: HITL Denote Plan\n"
+              "#+date: [2026-12-20 Sun 15:28]\n"
+              "#+filetags: :emacs:agent:plan:\n"
+              "#+identifier: 20261220T152825\n"
+              "#+signature: 7a12y1\n"
+              (format "#+execution_status: %s\n" (or status "proposed"))
+              "#+created_at: [2026-12-20 Sun 15:28]\n"
+              "#+started:\n"
+              "#+finished:\n"
+              "#+TODO: TODO INPROGRESS QUESTION | DONE ANSWERED\n\n"
+              "* Execution Plan\n"
+              "| Task | Dependencies | Status |\n"
+              "|------+--------------+--------|\n"
+              "| [[#t1][Task One]] | - | TODO |\n\n"
+              "** TODO Task One\n"
+              ":PROPERTIES:\n"
+              ":CUSTOM_ID: t1\n"
+              ":END:\n"
+              "Body.\n\n"
+              "* Open Questions\n"
+              (or questions-org "")))
+    file))
+
+(ert-deftest stax-hitl/prompt-and-workflow-forward-profile-shell-spec ()
+  "Prompt and workflow ops forward entry target directory and profile."
+  (stax-test-with-env
+    (let* ((hitl-plan-directory (expand-file-name "plans/" stax-test-dir))
+           (shell (stax-test-make-buffer "*stax-profile-shell*"))
+           (entry (stax-add-entry stax-test-tree "root" "item"
+                                  :target (list :directory stax-test-dir
+                                                :profile "codex")))
+           (prompt-calls nil)
+           (workflow-calls nil))
+      (push shell stax-test-buffers)
+      (with-current-buffer shell (setq major-mode 'agent-shell-mode))
+      (cl-letf (((symbol-function 'agent-shell-workflow-get)
+                 (lambda (id) (and (eq id 'review) 'fixture)))
+                ((symbol-function 'agent-shell-workflow-spec-args)
+                 (lambda (_spec) nil))
+                ((symbol-function 'agent-shell-workflow-dispatch)
+                 (lambda (&rest args) (push args workflow-calls)))
+                ((symbol-function 'agent-shell-queue-enqueue-with-spec)
+                 (lambda (&rest args) (push args prompt-calls))))
+        (let ((plan (stax-export-hitl-plan
+                     stax-test-tree "root"
+                     :ops (list (list 'prompt "Run check" (buffer-name shell))
+                                (list 'workflow "review" (buffer-name shell) nil))
+                     :directory hitl-plan-directory)))
+          (hitl-plan-execute plan)
+          (should (eq (hitl-plan-status plan) 'complete))
+          (should (equal (plist-get (plist-get (car prompt-calls) :shell-spec)
+                                    :providers)
+                         '("codex")))
+          (should (equal (plist-get (cdr (car workflow-calls)) :providers)
+                         '("codex"))))))))
+
+(ert-deftest stax-hitl/denote-projection-and-signoff-roundtrip ()
+  "Project Denote questions into decide steps and sync ANSWERED + approved."
+  (stax-test-with-env
+    (let* ((hitl-plan-directory (expand-file-name "plans/" stax-test-dir))
+           (plan-file (stax-hitl-test--write-denote-plan
+                       stax-test-dir "proposed"
+                       (concat "** QUESTION Required architecture choice?\n"
+                               ":PROPERTIES:\n"
+                               ":CUSTOM_ID: q-arch\n"
+                               ":END:\n"
+                               "** QUESTION Defaulted choice?\n"
+                               ":PROPERTIES:\n"
+                               ":CUSTOM_ID: q-def\n"
+                               ":DEFAULT: option-a\n"
+                               ":END:\n"
+                               "** QUESTION Optional style?\n"
+                               ":PROPERTIES:\n"
+                               ":CUSTOM_ID: q-opt\n"
+                               ":OPTIONAL: t\n"
+                               ":END:\n")))
+           (buf (find-file-noselect plan-file)))
+      (push buf stax-test-buffers)
+      (let* ((plan (stax-hitl-plan-from-denote plan-file))
+             (steps (hitl-plan-steps plan))
+             (decide-steps (seq-filter
+                            (lambda (s)
+                              (eq (hitl-plan-op-name (hitl-plan-step-op s))
+                                  'decide))
+                            steps))
+             (signoff-step (car (last steps))))
+        (should (eq (hitl-plan-domain plan) 'stax))
+        (should (eq (hitl-plan-execution plan) 'steps))
+        (should (equal (plist-get (hitl-plan-metadata plan) :denote-id)
+                       "20261220T152825"))
+        (should (equal (plist-get (hitl-plan-metadata plan) :denote-file)
+                       (expand-file-name plan-file)))
+        (should (= 3 (length decide-steps)))
+        (should (eq (hitl-plan-op-name (hitl-plan-step-op signoff-step))
+                    'plan-signoff))
+        ;; First two steps are assume-default; third is must-stop.
+        (should (eq (hitl-plan-decide-policy (nth 0 decide-steps)) 'assume-default))
+        (should (eq (hitl-plan-decide-policy (nth 1 decide-steps)) 'assume-default))
+        (should (eq (hitl-plan-decide-policy (nth 2 decide-steps)) 'must-stop))
+        ;; Executing runs assume-default steps and suspends on must-stop.
+        (hitl-plan-execute plan)
+        (should (eq (hitl-plan-status plan) 'paused))
+        (should (eq (hitl-plan-step-status (nth 0 decide-steps)) 'done))
+        (should (eq (hitl-plan-step-status (nth 1 decide-steps)) 'done))
+        (should (eq (hitl-plan-step-status (nth 2 decide-steps)) 'waiting))
+        (should (eq (hitl-plan-step-status signoff-step) 'pending))
+        ;; Resolve waiting decision and resume execution to complete signoff.
+        (hitl-plan-resolve-step plan (hitl-plan-step-id (nth 2 decide-steps)) 'answered)
+        (hitl-plan-execute plan)
+        (should (eq (hitl-plan-status plan) 'complete))
+        (should (eq (hitl-plan-step-status signoff-step) 'done))
+        (with-current-buffer buf
+          (let ((content (buffer-string)))
+            (should (string-match-p "^#\\+execution_status: approved$" content))
+            (should (string-match-p "Accepted default: option-a" content))
+            (should (string-match-p "Optional question deferred/accepted" content))
+            (should (string-match-p "Answered during HITL review" content))
+            (should-not (string-match-p "^\\*\\* QUESTION " content))))))))
+
+(ert-deftest stax-hitl/denote-mcp-origin-rejection ()
+  "MCP callers cannot create plan-signoff, auto-approve must-stop, or self-signoff."
+  (stax-test-with-env
+    (let* ((hitl-plan-directory (expand-file-name "plans/" stax-test-dir))
+           (plan-file (stax-hitl-test--write-denote-plan
+                       stax-test-dir "proposed"
+                       "** QUESTION Required choice?\n"))
+           (buf (find-file-noselect plan-file))
+           (entry (stax-add-entry stax-test-tree "root" "entry"
+                                  :target (list :directory stax-test-dir))))
+      (push buf stax-test-buffers)
+      (stax-hitl-setup)
+      ;; MCP cannot create a plan containing plan-signoff.
+      (should (plist-get
+               (hitl-plan-mcp-create
+                :domain "stax"
+                :targets (vector (list :entry_id (stax-entry-id entry)))
+                :ops [(:op "plan-signoff")]
+                :show :json-false)
+               :error))
+      ;; MCP-origin projected plan enforces restricted decision & signoff guards.
+      (let* ((plan (stax-hitl-plan-from-denote plan-file :origin 'mcp))
+             (decide-step (car (hitl-plan-steps plan)))
+             (signoff-step (cadr (hitl-plan-steps plan))))
+        (should (hitl-plan-origin-mcp-p plan))
+        (should-error (hitl-plan-decide-check-policy plan decide-step 'assume-default)
+                      :type 'user-error)
+        (let ((hitl-plan-agent-may-apply nil))
+          (should (plist-get
+                   (hitl-plan-mcp-execute :plan_id (hitl-plan-id plan))
+                   :error)))
+        (hitl-plan-execute plan)
+        (should (eq (hitl-plan-step-status decide-step) 'waiting))
+        ;; Even if decision is resolved, MCP-origin plan refuses self-signoff.
+        (hitl-plan-resolve-step plan (hitl-plan-step-id decide-step) 'answered)
+        (let ((hitl-plan-agent-may-apply t))
+          (hitl-plan-execute plan))
+        (should (eq (hitl-plan-step-status signoff-step) 'failed))
+        (should (equal (plist-get (stax-plan--read-metadata plan-file)
+                                  :execution-status)
+                       "proposed"))))))
+
+(ert-deftest stax-hitl/denote-partial-sync-failure-blocks-approval ()
+  "Failure syncing Org ANSWERED keeps plan-signoff failed and status proposed."
+  (stax-test-with-env
+    (let* ((hitl-plan-directory (expand-file-name "plans/" stax-test-dir))
+           (plan-file (stax-hitl-test--write-denote-plan
+                       stax-test-dir "proposed"
+                       (concat "** QUESTION Defaulted choice?\n"
+                               ":PROPERTIES:\n"
+                               ":DEFAULT: yes\n"
+                               ":END:\n")))
+           (buf (find-file-noselect plan-file)))
+      (push buf stax-test-buffers)
+      (let* ((plan (stax-hitl-plan-from-denote plan-file))
+             (signoff-step (car (last (hitl-plan-steps plan)))))
+        (cl-letf (((symbol-function 'stax-hitl-sync-denote-decisions)
+                   (lambda (_p) (error "Disk write failed"))))
+          (hitl-plan-execute plan))
+        (should (eq (hitl-plan-status plan) 'paused))
+        (should (eq (hitl-plan-step-status signoff-step) 'failed))
+        (should (equal (plist-get (stax-plan--read-metadata plan-file)
+                                  :execution-status)
+                       "proposed"))))))
 
 (provide 'test-stax-hitl)
 ;;; test-stax-hitl.el ends here

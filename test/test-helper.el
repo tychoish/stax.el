@@ -17,6 +17,10 @@
 
 (require 'stax)
 
+(defvar stax-hitl-plan-directory)
+(defvar hitl-plan-directory)
+(defvar hitl-plan--store)
+
 (defmacro stax-test-with-env (&rest body)
   "Run BODY with isolated stax state, temp dir, fake clock, and fake alerts.
 Binds `stax-test-dir', `stax-test-now', `stax-test-alerts',
@@ -28,6 +32,9 @@ Binds `stax-test-dir', `stax-test-now', `stax-test-alerts',
           (stax-test-activity 'active)
           (stax-test-buffers nil)
           (stax-state-file (expand-file-name "state.eld" stax-test-dir))
+          (stax-hitl-plan-directory (expand-file-name "plans/" stax-test-dir))
+          (hitl-plan-directory stax-hitl-plan-directory)
+          (hitl-plan--store (make-hash-table :test #'equal))
           (stax-auto-persist nil)
           (stax-current-stack-id nil)
           (stax-clock-function (lambda () stax-test-now))
