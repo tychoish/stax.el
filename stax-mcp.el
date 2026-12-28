@@ -29,6 +29,7 @@
 
 ;;; Code:
 
+(require 'cl-lib)
 (require 'map)
 (require 'mcpkit)
 (require 'seq)
@@ -36,6 +37,7 @@
 (require 'stax-export)
 (require 'stax-hitl)
 (require 'stax-model)
+(require 'stax-plan)
 (require 'stax-reminders)
 (require 'stax-store)
 (require 'subr-x)
@@ -198,6 +200,41 @@ Optional INCLUDE-CHILDREN, EXECUTION, and DESCRIPTION configure the plan."
                 :origin 'mcp)))
     (list :status "ok" :plan_id (hitl-plan-id plan) :stack_id sid)))
 
+(cl-defun stax-mcp--park-plan (&key plan-file note stream stack-id stage annotation)
+  "Park the plan named by PLAN-FILE or NOTE using `stax-plan-park'.
+STREAM or STACK-ID select the destination, defaulting to a tag route and
+then the root stack.  STAGE defaults to \"questions\" while the plan has
+unresolved questions and \"ready\" otherwise.  ANNOTATION replaces the
+generated annotation."
+  (let* ((given (lambda (value)
+                  (and (stringp value)
+                       (not (string-empty-p (string-trim value)))
+                       value)))
+         (target (or (funcall given plan-file)
+                     (funcall given note)
+                     (user-error "One of `plan_file' or `note' is required")))
+         (file (stax-plan--resolve-plan-file target))
+         (tree (stax-ensure-loaded))
+         (entry (stax-plan-park
+                 file
+                 :stream (funcall given stream)
+                 :stack-id (funcall given stack-id)
+                 :fallback-stack-id (stax-tree-root-id tree)
+                 :stage (or (funcall given stage)
+                            (if (> (plist-get (stax-plan--question-summary file)
+                                              :total)
+                                   0)
+                                "questions"
+                              "ready"))
+                 :annotation (funcall given annotation)))
+         (metadata (stax-entry-target entry)))
+    (list :status "ok"
+          :stack_id (stax-entry-stack-id entry)
+          :entry_id (stax-entry-id entry)
+          :stage (plist-get metadata :stage)
+          :question_count (plist-get metadata :question-count)
+          :annotation (or (stax-entry-annotation entry) ""))))
+
 ;;;###autoload
 (defun stax-mcp-register ()
   "Register the `stax' MCP service and tools in `mcpkit-registry'."
@@ -239,6 +276,23 @@ Optional INCLUDE-CHILDREN, EXECUTION, and DESCRIPTION configure the plan."
                            (map-elt args :annotation)
                            (map-elt args :file)
                            (map-elt args :buffer_name)))
+    (mcpkit-register-tool stax_park_plan service
+      :description "Park or update a Denote plan on a stack.  Pass `plan_file' or \
+`note'; the stage, question count, and annotation are derived from the plan."
+      :input-schema '(:type "object"
+                      :properties (:plan_file (:type "string")
+                                   :note (:type "string")
+                                   :stream (:type "string")
+                                   :stack_id (:type "string")
+                                   :stage (:type "string")
+                                   :annotation (:type "string"))
+                      :required [])
+      (stax-mcp--park-plan :plan-file (map-elt args :plan_file)
+                           :note (map-elt args :note)
+                           :stream (map-elt args :stream)
+                           :stack-id (map-elt args :stack_id)
+                           :stage (map-elt args :stage)
+                           :annotation (map-elt args :annotation)))
     (mcpkit-register-tool stax_create_stack service
       :description "Create a permanently attached child stack."
       :input-schema '(:type "object"

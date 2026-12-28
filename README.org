@@ -300,7 +300,7 @@ source stacks.
   operations, preserving per-entry action filters.
 - *MCPkit service (~stax-mcp~)*: Call ~stax-mcp-register~ or
   ~stax-mcp-start~ to expose ~stax_list_stacks~, ~stax_list_entries~,
-  ~stax_get_entry~, ~stax_add_entry~, ~stax_create_stack~,
+  ~stax_get_entry~, ~stax_add_entry~, ~stax_park_plan~, ~stax_create_stack~,
   ~stax_annotate~, ~stax_set_status~, ~stax_snooze~,
   ~stax_remove_entry~, ~stax_record_completion~, ~stax_export_org~, and
   ~stax_export_hitl_plan~ on port 8765.

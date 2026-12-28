@@ -292,10 +292,13 @@ When STACK-ID is non-nil, restrict search to that stack."
                                abs-root)))
                     entries)))))
 
-(cl-defun stax-plan-park (plan-file &key stream stage annotation status repo-root range)
+(cl-defun stax-plan-park (plan-file &key stream stage annotation status repo-root range
+                                    stack-id fallback-stack-id)
   "Park or update PLAN-FILE on a stream-routed stack in stax.
 STREAM routes via `stax-plan-route-stack'; STAGE, ANNOTATION, STATUS,
-REPO-ROOT, and RANGE populate entry target metadata and annotation."
+REPO-ROOT, and RANGE populate entry target metadata and annotation.
+STACK-ID names an existing stack and overrides routing.  FALLBACK-STACK-ID
+is used when no stream, tag, or repository route applies."
   (let* ((meta (stax-plan--read-metadata plan-file))
          (abs-file (plist-get meta :file))
          (plan-id (plist-get meta :plan-id))
@@ -336,7 +339,13 @@ REPO-ROOT, and RANGE populate entry target metadata and annotation."
                              "")))))
          (eff-status (or status 'active)))
     (with-stax-mutation tr
-      (let* ((sid (stax-plan-route-stack tr eff-stream))
+      (let* ((sid (cond
+                   (stack-id
+                    (unless (stax-get-stack tr stack-id)
+                      (user-error "No such stack: %s" stack-id))
+                    stack-id)
+                   ((and (not eff-stream) fallback-stack-id))
+                   (t (stax-plan-route-stack tr eff-stream))))
              (existing (stax-plan--find-entry-by-plan tr abs-file plan-id nil sid))
              (old-target (when existing (stax-entry-target existing)))
              (new-target
