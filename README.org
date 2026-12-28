@@ -220,12 +220,27 @@ configured completion adapters without the global keymap wrapper.
 - ~stax-dispatch~: Transient dispatch menu bound to =?= in
   ~stax-command-map~ and the dashboard.
 
-- ~stax-dashboard~: Open the compact =*stax*= tree buffer (=RET= visit,
-  =a= annotate, =b= rebind, =d= remove entry, =x= toggle done, =v=
-  toggle done visibility, =c= child stack, =s= select stack, =S= toggle
-  side, =u=/=^= parent stack, =M-p=/=M-n= reorder, =r= reminder, =z=
-  snooze, =e= Org export, =h= HITL plan, =j= enqueue ASQ, =w= run
-  workflow, =?= menu, =g= refresh, =q= quit).
+- ~stax-command-map~ (=C-c ;= when ~stax-global-mode~ is enabled):
+  primary lowercase and punctuation bindings without capital letters or
+  extra modifiers.  Core navigation and triage: =;= toggle dashboard,
+  =n= next entry, =p= previous entry, =d= complete current entry, =k=
+  drop current entry, =?= transient dispatch, and =,= two-key plan
+  submap (~stax-plan-command-map~: =, ,= plan dispatch, =, s= signoff,
+  =, r= revise, =, g= start, =, v= submit review, =, p= park for
+  review, =, c= check commit policy).  Other bindings: =.= open
+  dashboard, =a= add current, =v= pick in stack, =f= find across
+  stacks, =c= create child stack, =s= select stack, =i= annotate, =r=
+  reminder, =x= remove entry, =e= Org export, =h= HITL plan, =m= toggle
+  ~stax-mode~.
+
+- ~stax-dashboard~: Open the compact =*stax*= tree buffer (=RET=/=o=
+  visit, =TAB= toggle collapse, =n=/=p= move line, =a= annotate, =b=
+  rebind, =d=/=x= toggle done, =k= remove entry, =v= toggle done
+  visibility, =c= child stack, =s= select stack, =l= toggle side,
+  =u=/=^= parent stack, =[=/=]= and =M-p=/=M-n= reorder, =r= reminder,
+  =z= snooze, =e= Org export, =h= HITL plan, =j= enqueue ASQ, =w= run
+  workflow, =f= find across stacks, =,= plan submap, =;= toggle
+  dashboard, =?= menu, =g= refresh, =q= quit).
 
 ** Reminders and Attention Tracking
 :PROPERTIES:
