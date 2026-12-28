@@ -125,5 +125,45 @@
         (should (eq (keymap-lookup stax-command-map "?") #'stax-dispatch))
         (should (eq (symbol-function 'stax-export) #'stax-export-capture))))))
 
+(ert-deftest stax/toggle-dashboard-next-prev-complete-and-drop ()
+  "Verify `stax-toggle-dashboard', `stax-next', `stax-prev', complete, and drop."
+  (stax-test-with-env
+    (let ((b1 (stax-test-make-buffer "one.el" "1"))
+          (b2 (stax-test-make-buffer "two.el" "2"))
+          (b3 (stax-test-make-buffer "three.el" "3"))
+          (stax-current-entry-id nil))
+      (push b1 stax-test-buffers)
+      (push b2 stax-test-buffers)
+      (push b3 stax-test-buffers)
+      (with-current-buffer b1 (stax-add-current "first"))
+      (with-current-buffer b2 (stax-add-current "second"))
+      (with-current-buffer b3 (stax-add-current "third"))
+      (save-window-excursion
+        (delete-other-windows)
+        (switch-to-buffer b1)
+        ;; Toggle dashboard on then off.
+        (should (window-live-p (stax-toggle-dashboard)))
+        (should (get-buffer-window stax-dashboard-buffer-name t))
+        (should-not (stax-toggle-dashboard))
+        (should-not (get-buffer-window stax-dashboard-buffer-name t))
+        ;; Next and prev skip current entry and wrap around.
+        (let ((entries (stax-stack-entries stax-test-tree "root")))
+          (setq stax-current-entry-id (stax-entry-id (car entries)))
+          (should (eq (stax-next) b2))
+          (should (equal stax-current-entry-id (stax-entry-id (nth 1 entries))))
+          (should (eq (stax-next) b3))
+          (should (eq (stax-next) b1))
+          (should (eq (stax-prev) b3))
+          ;; Complete current marks it done and clears pointer.
+          (let ((completed (stax-complete-current)))
+            (should (eq (stax-entry-status completed) 'done))
+            (should-not stax-current-entry-id))
+          (should (= 2 (length (stax-stack-entries stax-test-tree "root"))))
+          ;; Drop current removes it from the stack.
+          (setq stax-current-entry-id (stax-entry-id (nth 0 entries)))
+          (should (equal (stax-drop-current) (stax-entry-id (nth 0 entries))))
+          (should-not stax-current-entry-id)
+          (should (= 1 (length (stax-stack-entries stax-test-tree "root")))))))))
+
 (provide 'test-stax)
 ;;; test-stax.el ends here

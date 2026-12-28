@@ -312,6 +312,9 @@ Returns `(:ok t :buffer BUF :restored-p BOOL)' or
     (stax-record-attention tree buf)
     entry))
 
+(defvar stax-current-entry-id nil
+  "ID of the most recently visited or active stax entry.")
+
 (defun stax-restore-entry (tree entry-id &optional display-fn)
   "Restore and visit ENTRY-ID in TREE.
 Marks the entry `unavailable' with diagnostic context if restoration
@@ -344,6 +347,7 @@ fails.  DISPLAY-FN defaults to `pop-to-buffer' honoring
           (when-let* ((win (get-buffer-window buf t)))
             (set-window-point win (min (max (with-current-buffer buf (point-min)) pt)
                                        (with-current-buffer buf (point-max))))))
+        (setq stax-current-entry-id entry-id)
         (stax-request-save)
         buf))))
 

@@ -35,6 +35,7 @@
 (require 'seq)
 (require 'stax-adapters)
 (require 'stax-export)
+(require 'stax-global)
 (require 'stax-hitl)
 (require 'stax-model)
 (require 'stax-reminders)
@@ -47,6 +48,11 @@
 (declare-function stax-pick "stax" ())
 (declare-function stax-pick-anywhere "stax" ())
 (declare-function stax-dashboard "stax" ())
+(declare-function stax-toggle-dashboard "stax" ())
+(declare-function stax-next "stax" ())
+(declare-function stax-prev "stax" ())
+(declare-function stax-complete-current "stax" ())
+(declare-function stax-drop-current "stax" ())
 (declare-function stax-select-stack "stax" ())
 (declare-function stax-create-stack "stax" (title &optional parent-id))
 (declare-function stax-annotate "stax" (&optional entry-id annotation))
@@ -509,7 +515,7 @@ or nil."
                                      tr (stax-get-stack tr cur-sid)))
                             'face 'stax-annotation-face)
                 "\n"
-                (propertize "RET visit  a note  d rm  b rebind  r remind  z snooze  ? menu"
+                (propertize "RET visit  a note  d done  k rm  b rebind  r remind  z snooze  ? menu"
                             'face 'stax-annotation-face)
                 "\n\n")
         (stax-ui--render-stack
@@ -761,7 +767,10 @@ or nil."
 (transient-define-prefix stax-dispatch ()
   "Dispatch menu for stax stacks, entries, reminders, and exports."
   [["Stacks & Navigation"
+    (";" "Toggle dashboard" stax-toggle-dashboard)
     ("a" "Add current buffer" stax-add-current)
+    ("]" "Next entry" stax-next)
+    ("[" "Previous entry" stax-prev)
     ("p" "Pick in stack" stax-pick)
     ("f" "Find across stacks" stax-pick-anywhere)
     ("d" "Open dashboard" stax-dashboard)
@@ -769,11 +778,14 @@ or nil."
     ("s" "Select stack" stax-select-stack)
     ("c" "Create child stack" stax-create-stack)]
    ["Entry Actions"
+    ("." "Complete current" stax-complete-current)
+    ("k" "Drop current" stax-drop-current)
     ("n" "Annotate entry" stax-annotate)
     ("x" "Remove entry" stax-remove)
     ("r" "Configure reminder" stax-configure-reminder)
     ("z" "Snooze entry" stax-snooze)]
    ["Export & Integrations"
+    ("," "Plan actions..." stax-plan-dispatch)
     ("e" "Export Org capture" stax-export-capture)
     ("h" "Export HITL plan" stax-export-hitl-plan)
     ("t" "Send to ASQ queue" stax-enqueue-entry-asq)
@@ -789,7 +801,7 @@ or nil."
     (keymap-set m "p" #'previous-line)
     (keymap-set m "a" #'stax-dashboard-annotate)
     (keymap-set m "b" #'stax-dashboard-rebind)
-    (keymap-set m "d" #'stax-dashboard-remove)
+    (keymap-set m "d" #'stax-dashboard-toggle-done)
     (keymap-set m "k" #'stax-dashboard-remove)
     (keymap-set m "x" #'stax-dashboard-toggle-done)
     (keymap-set m "v" #'stax-dashboard-toggle-show-done)
@@ -805,14 +817,13 @@ or nil."
     (keymap-set m "j" #'stax-dashboard-enqueue-asq)
     (keymap-set m "w" #'stax-dashboard-run-workflow)
     (keymap-set m "f" #'stax-pick-anywhere)
+    (keymap-set m "[" #'stax-dashboard-move-up)
+    (keymap-set m "]" #'stax-dashboard-move-down)
     (keymap-set m "M-p" #'stax-dashboard-move-up)
     (keymap-set m "M-n" #'stax-dashboard-move-down)
     (keymap-set m "g" #'stax-dashboard-refresh)
-    (keymap-set m "P" #'stax-plan-dispatch)
-    (keymap-set m "S" #'stax-plan-signoff)
-    (keymap-set m "R" #'stax-plan-revise)
-    (keymap-set m "G" #'stax-plan-start)
-    (keymap-set m "V" #'stax-plan-submit-review)
+    (keymap-set m "," stax-plan-command-map)
+    (keymap-set m ";" #'stax-toggle-dashboard)
     (keymap-set m "?" #'stax-dispatch)
     m)
   "Keymap for `stax-dashboard-mode'.")
@@ -868,6 +879,18 @@ schedules auto-hide when `stax-dashboard-auto-hide-delay' is positive."
                             (and stax-dashboard-no-other-window t)))
     (stax-ui--schedule-auto-hide)
     win))
+
+(defun stax-ui-toggle-dashboard ()
+  "Show `*stax*' if hidden, or dismiss its window if visible."
+  (if-let* ((win (get-buffer-window stax-dashboard-buffer-name t))
+            ((window-live-p win)))
+      (progn
+        (stax-ui--cancel-auto-hide)
+        (if (window-parent win)
+            (delete-window win)
+          (quit-window nil win))
+        nil)
+    (stax-ui-show-dashboard)))
 
 (provide 'stax-ui)
 ;;; stax-ui.el ends here

@@ -102,6 +102,100 @@ With `\\[universal-argument]', also prompts for STACK-ID (defaults to
   (stax-ui-show-dashboard))
 
 ;;;###autoload
+(defun stax-toggle-dashboard ()
+  "Show or dismiss the compact stax focus dashboard."
+  (interactive)
+  (stax-ui-toggle-dashboard))
+
+(defun stax--resolve-current-entry-id (tree)
+  "Return the current open entry ID in the active stack of TREE, or nil.
+Prefers `stax-current-entry-id' when it names an open entry in the
+active stack, falling back to the first open entry matching the current
+buffer."
+  (let* ((sid (stax-effective-stack-id tree))
+         (entries (stax-stack-entries tree sid))
+         (cur-buf (current-buffer)))
+    (or (when (and stax-current-entry-id
+                   (seq-some (lambda (e)
+                               (equal (stax-entry-id e) stax-current-entry-id))
+                             entries))
+          stax-current-entry-id)
+        (when-let* ((match (seq-find (lambda (e)
+                                       (stax-entry-matches-buffer-p e cur-buf))
+                                     entries)))
+          (stax-entry-id match)))))
+
+(defun stax--step-entry (direction)
+  "Visit the next (DIRECTION 1) or previous (-1) open entry, skipping current."
+  (let* ((tr (stax-ensure-loaded))
+         (sid (stax-effective-stack-id tr))
+         (entries (stax-stack-entries tr sid))
+         (count (length entries)))
+    (cond
+     ((= count 0)
+      (message "stax: no open entries in current stack")
+      nil)
+     (t
+      (let* ((cur-id (stax--resolve-current-entry-id tr))
+             (cur-idx (when cur-id
+                        (seq-position entries cur-id
+                                      (lambda (entry id)
+                                        (equal (stax-entry-id entry) id))))))
+        (cond
+         ((and cur-idx (= count 1))
+          (message "stax: no other open entry in current stack")
+          nil)
+         (t
+          (let* ((next-idx (if cur-idx
+                               (mod (+ cur-idx direction) count)
+                             (if (> direction 0) 0 (1- count))))
+                 (target (nth next-idx entries))
+                 (buf (stax-restore-entry tr (stax-entry-id target))))
+            (stax-dashboard-refresh-if-visible)
+            buf))))))))
+
+;;;###autoload
+(defun stax-next ()
+  "Visit the next open entry in the current stack, skipping the current."
+  (interactive)
+  (stax--step-entry 1))
+
+;;;###autoload
+(defun stax-prev ()
+  "Visit the previous open entry in the current stack, skipping the current."
+  (interactive)
+  (stax--step-entry -1))
+
+;;;###autoload
+(defun stax-complete-current ()
+  "Mark the current entry in the active stack as `done'."
+  (interactive)
+  (with-stax-mutation tr
+    (let ((eid (or (stax--resolve-current-entry-id tr)
+                   (user-error "No current stax entry in active stack"))))
+      (let ((entry (stax-set-entry-status tr eid 'done)))
+        (when (equal stax-current-entry-id eid)
+          (setq stax-current-entry-id nil))
+        (when (called-interactively-p 'interactive)
+          (message "stax: completed %s" (stax-entry-label entry)))
+        entry))))
+
+;;;###autoload
+(defun stax-drop-current ()
+  "Remove (drop) the current entry from the active stack."
+  (interactive)
+  (with-stax-mutation tr
+    (let* ((eid (or (stax--resolve-current-entry-id tr)
+                    (user-error "No current stax entry in active stack")))
+           (label (stax-entry-label (stax-require-entry tr eid))))
+      (stax-remove-entry tr eid)
+      (when (equal stax-current-entry-id eid)
+        (setq stax-current-entry-id nil))
+      (when (called-interactively-p 'interactive)
+        (message "stax: dropped %s" label))
+      eid)))
+
+;;;###autoload
 (defun stax-select-stack ()
   "Interactively choose the current active stax stack."
   (interactive)

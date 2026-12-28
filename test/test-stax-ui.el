@@ -228,9 +228,11 @@
                                 ([1 transient-column (:description "G")
                                     ((1 transient-suffix (:key "a" :command foo))
                                      (1 transient-suffix (:key "b" :command bar)))])])))
-            (should (= (length keys) 16))
+            (should (= (length keys) 22))
             (should (= (length keys) (length (seq-uniq keys))))
             (should (member "l" keys))
+            (should (member ";" keys))
+            (should (member "," keys))
             (should (equal (collect-keys v1-sample) '("a" "b")))))
         (ignore e1)))))
 

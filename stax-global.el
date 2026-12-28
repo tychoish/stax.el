@@ -38,6 +38,11 @@
 (autoload 'stax-add-current "stax" nil t)
 (autoload 'stax-pick "stax" nil t)
 (autoload 'stax-pick-anywhere "stax" nil t)
+(autoload 'stax-toggle-dashboard "stax" nil t)
+(autoload 'stax-next "stax" nil t)
+(autoload 'stax-prev "stax" nil t)
+(autoload 'stax-complete-current "stax" nil t)
+(autoload 'stax-drop-current "stax" nil t)
 (autoload 'stax-dashboard "stax" nil t)
 (autoload 'stax-select-stack "stax" nil t)
 (autoload 'stax-create-stack "stax" nil t)
@@ -98,26 +103,40 @@ when disabled."
   :group 'stax)
 
 ;;;###autoload
+(defvar-keymap stax-plan-command-map
+  :name "stax-plan"
+  :doc "Two-key prefix keymap for stax plan commands."
+  "," #'stax-plan-dispatch
+  "s" #'stax-plan-signoff
+  "r" #'stax-plan-revise
+  "g" #'stax-plan-start
+  "v" #'stax-plan-submit-review
+  "p" #'stax-plan-park-for-review
+  "c" #'stax-plan-check-commit-policy-command)
+
+;;;###autoload
 (defvar-keymap stax-command-map
   :name "stax"
   :doc "Prefix keymap for stax commands."
+  ";" #'stax-toggle-dashboard
+  "n" #'stax-next
+  "p" #'stax-prev
+  "d" #'stax-complete-current
+  "k" #'stax-drop-current
+  "?" #'stax-dispatch
+  "," (cons "plan" stax-plan-command-map)
+  "." #'stax-dashboard
   "a" #'stax-add-current
-  "p" #'stax-pick
+  "v" #'stax-pick
   "f" #'stax-pick-anywhere
-  "d" #'stax-dashboard
   "c" #'stax-create-stack
   "s" #'stax-select-stack
-  "n" #'stax-annotate
-  "r" #'stax-remove
+  "i" #'stax-annotate
+  "r" #'stax-configure-reminder
+  "x" #'stax-remove
   "e" #'stax-export-capture
   "h" #'stax-export-hitl-plan
-  "m" #'stax-mode
-  "P" #'stax-plan-dispatch
-  "S" #'stax-plan-signoff
-  "R" #'stax-plan-revise
-  "G" #'stax-plan-start
-  "V" #'stax-plan-submit-review
-  "?" #'stax-dispatch)
+  "m" #'stax-mode)
 
 ;;;###autoload
 (defvar-keymap stax-global-mode-map
@@ -126,6 +145,11 @@ when disabled."
 
 (defconst stax-global--trigger-commands
   '(stax-add-current
+    stax-toggle-dashboard
+    stax-next
+    stax-prev
+    stax-complete-current
+    stax-drop-current
     stax-pick
     stax-pick-anywhere
     stax-dashboard
