@@ -48,11 +48,11 @@
 (declare-function stax-dashboard--item-at-point "stax-ui" ())
 (declare-function stax-dashboard-refresh-if-visible "stax-ui" ())
 
-(declare-function denote-mcp-plan-unresolved-questions "denote-workflow-plan" (file))
-(declare-function denote-mcp-plan-question-summary "denote-workflow-plan" (file))
-(declare-function denote-mcp-plan-set-execution-status "denote-workflow-plan" (file status))
-(declare-function denote-mcp-plan-next-tasks "denote-workflow-plan" (file))
-(declare-function denote-mcp-plan-resolve-target "denote-workflow-plan" (&optional identifier))
+(declare-function denote-workflow-plan-unresolved-questions "denote-workflow-plan" (file))
+(declare-function denote-workflow-plan-question-summary "denote-workflow-plan" (file))
+(declare-function denote-workflow-plan-set-execution-status "denote-workflow-plan" (file status))
+(declare-function denote-workflow-plan-next-tasks "denote-workflow-plan" (file))
+(declare-function denote-workflow-plan-resolve-target "denote-workflow-plan" (&optional identifier))
 
 (declare-function stax-hitl-ensure-domain "stax-hitl" ())
 (declare-function stax-hitl-find-denote-plan "stax-hitl" (plan-file &optional directory))
@@ -184,8 +184,8 @@ When STREAM is nil or blank, falls back to `stax-effective-stack-id'."
 
 (defun stax-plan--unresolved-questions (file)
   "Return list of unresolved QUESTION plists in FILE."
-  (if (fboundp 'denote-mcp-plan-unresolved-questions)
-      (denote-mcp-plan-unresolved-questions file)
+  (if (fboundp 'denote-workflow-plan-unresolved-questions)
+      (denote-workflow-plan-unresolved-questions file)
     (with-current-buffer (find-file-noselect file)
       (save-excursion
         (save-restriction
@@ -222,8 +222,8 @@ When STREAM is nil or blank, falls back to `stax-effective-stack-id'."
 
 (defun stax-plan--question-summary (file)
   "Return unresolved question summary plist for FILE."
-  (if (fboundp 'denote-mcp-plan-question-summary)
-      (denote-mcp-plan-question-summary file)
+  (if (fboundp 'denote-workflow-plan-question-summary)
+      (denote-workflow-plan-question-summary file)
     (let* ((questions (stax-plan--unresolved-questions file))
            (opt-count (length (seq-filter (lambda (q) (plist-get q :optional))
                                           questions)))
@@ -242,8 +242,8 @@ When STREAM is nil or blank, falls back to `stax-effective-stack-id'."
 
 (defun stax-plan--set-execution-status (file status)
   "Update `#+execution_status:' in FILE to STATUS and save."
-  (if (fboundp 'denote-mcp-plan-set-execution-status)
-      (denote-mcp-plan-set-execution-status file status)
+  (if (fboundp 'denote-workflow-plan-set-execution-status)
+      (denote-workflow-plan-set-execution-status file status)
     (with-current-buffer (find-file-noselect file)
       (save-excursion
         (save-restriction
@@ -399,8 +399,8 @@ is used when no stream, tag, or repository route applies."
   (cond
    ((and (stringp plan-file) (file-exists-p plan-file))
     (expand-file-name plan-file))
-   ((and plan-file (fboundp 'denote-mcp-plan-resolve-target))
-    (denote-mcp-plan-resolve-target plan-file))
+   ((and plan-file (fboundp 'denote-workflow-plan-resolve-target))
+    (denote-workflow-plan-resolve-target plan-file))
    (plan-file
     (user-error "Plan file does not exist: %s" plan-file))
    ((and (derived-mode-p 'stax-dashboard-mode)
@@ -440,8 +440,8 @@ is used when no stream, tag, or repository route applies."
                         :or-nil t)))
           (or picked
               (user-error "No plan selected"))))
-       ((fboundp 'denote-mcp-plan-resolve-target)
-        (denote-mcp-plan-resolve-target nil))
+       ((fboundp 'denote-workflow-plan-resolve-target)
+        (denote-workflow-plan-resolve-target nil))
        (t
         (user-error "No plan file found")))))))
 
@@ -635,8 +635,8 @@ When INTERACTIVE-P is non-nil and no agent configs exist, prompts."
 
 (defun stax-plan--next-tasks (file)
   "Return Execution Plan rounds and ready tasks plist for FILE."
-  (if (fboundp 'denote-mcp-plan-next-tasks)
-      (denote-mcp-plan-next-tasks file)
+  (if (fboundp 'denote-workflow-plan-next-tasks)
+      (denote-workflow-plan-next-tasks file)
     (with-current-buffer (find-file-noselect file)
       (save-excursion
         (save-restriction
