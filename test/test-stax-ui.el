@@ -334,8 +334,6 @@
   "Verify ACR extended command dispatch and default keyboard reachability."
   (stax-test-with-env
     (should-not (default-value 'stax-dashboard-no-other-window))
-    (should (eq (symbol-function 'execute-extended-stax-command)
-                'stax-execute-extended-command))
     (should (eq (keymap-lookup stax-dashboard-mode-map "x")
                 #'stax-execute-extended-command))
     ;; Guardrail: every command in global/plan keymaps is represented in the

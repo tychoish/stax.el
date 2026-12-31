@@ -826,9 +826,6 @@ or nil."
       (call-interactively cmd))))
 
 ;;;###autoload
-(defalias 'execute-extended-stax-command #'stax-execute-extended-command)
-
-;;;###autoload
 (transient-define-prefix stax-dispatch ()
   "Dispatch menu for stax stacks, entries, reminders, and exports."
   [["Stacks & Navigation"
