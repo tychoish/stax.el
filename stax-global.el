@@ -136,7 +136,7 @@ when disabled."
   "s" #'stax-select-stack
   "i" #'stax-annotate
   "r" #'stax-configure-reminder
-  "x" #'stax-remove
+  "-" #'stax-remove
   "e" #'stax-export-capture
   "h" #'stax-export-hitl-plan
   "l" #'stax-dashboard-toggle-side
@@ -145,7 +145,7 @@ when disabled."
   "w" #'stax-run-entry-workflow
   "z" #'stax-snooze
   "m" #'stax-mode
-  "M-x" #'stax-execute-extended-command)
+  "x" #'stax-execute-extended-command)
 
 ;;;###autoload
 (defvar-keymap stax-global-mode-map

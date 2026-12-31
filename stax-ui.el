@@ -516,7 +516,7 @@ or nil."
                                      tr (stax-get-stack tr cur-sid)))
                             'face 'stax-annotation-face)
                 "\n"
-                (propertize "RET visit  a note  d done  k rm  b rebind  r remind  z snooze  ? menu"
+                (propertize "RET visit  i note  d done  - rm  b rebind  r remind  z snooze  ? menu"
                             'face 'stax-annotation-face)
                 "\n\n")
         (stax-ui--render-stack
@@ -816,7 +816,7 @@ or nil."
                          stax-ui--extended-commands))
          (choice (annotated-completing-read
                   table
-                  :prompt "stax M-x: "
+                  :prompt "stax command => "
                   :require-match t
                   :category 'command
                   :or-nil t))
@@ -835,19 +835,19 @@ or nil."
     (";" "Toggle dashboard" stax-toggle-dashboard)
     ("o" "Focus dashboard" stax-focus-dashboard)
     ("a" "Add current buffer" stax-add-current)
-    ("]" "Next entry" stax-next)
-    ("[" "Previous entry" stax-prev)
-    ("p" "Pick in stack" stax-pick)
+    ("n" "Next entry" stax-next)
+    ("p" "Previous entry" stax-prev)
+    ("v" "Pick in stack" stax-pick)
     ("f" "Find across stacks" stax-pick-anywhere)
-    ("d" "Open dashboard" stax-dashboard)
+    ("." "Open dashboard" stax-dashboard)
     ("l" "Toggle dashboard side" stax-dashboard-toggle-side)
     ("s" "Select stack" stax-select-stack)
     ("c" "Create child stack" stax-create-stack)]
    ["Entry Actions"
-    ("." "Complete current" stax-complete-current)
+    ("d" "Complete current" stax-complete-current)
     ("k" "Drop current" stax-drop-current)
-    ("n" "Annotate entry" stax-annotate)
-    ("x" "Remove entry" stax-remove)
+    ("i" "Annotate entry" stax-annotate)
+    ("-" "Remove entry" stax-remove)
     ("r" "Configure reminder" stax-configure-reminder)
     ("z" "Snooze entry" stax-snooze)]
    ["Export & Integrations"
@@ -857,7 +857,7 @@ or nil."
     ("t" "Send to ASQ queue" stax-enqueue-entry-asq)
     ("w" "Run agent workflow" stax-run-entry-workflow)
     ("m" "Toggle stax-mode" stax-mode)
-    ("M-x" "Extended command" stax-execute-extended-command)]])
+    ("x" "Extended command" stax-execute-extended-command)]])
 
 (defvar stax-dashboard-mode-map
   (let ((m (make-sparse-keymap)))
@@ -866,11 +866,10 @@ or nil."
     (keymap-set m "TAB" #'stax-dashboard-toggle-collapse)
     (keymap-set m "n" #'next-line)
     (keymap-set m "p" #'previous-line)
-    (keymap-set m "a" #'stax-dashboard-annotate)
+    (keymap-set m "i" #'stax-dashboard-annotate)
     (keymap-set m "b" #'stax-dashboard-rebind)
     (keymap-set m "d" #'stax-dashboard-toggle-done)
-    (keymap-set m "k" #'stax-dashboard-remove)
-    (keymap-set m "x" #'stax-dashboard-toggle-done)
+    (keymap-set m "-" #'stax-dashboard-remove)
     (keymap-set m "v" #'stax-dashboard-toggle-show-done)
     (keymap-set m "c" #'stax-dashboard-create-child)
     (keymap-set m "s" #'stax-ui-select-stack)
@@ -881,7 +880,7 @@ or nil."
     (keymap-set m "r" #'stax-dashboard-configure-reminder)
     (keymap-set m "e" #'stax-dashboard-export)
     (keymap-set m "h" #'stax-dashboard-export-hitl)
-    (keymap-set m "j" #'stax-dashboard-enqueue-asq)
+    (keymap-set m "t" #'stax-dashboard-enqueue-asq)
     (keymap-set m "w" #'stax-dashboard-run-workflow)
     (keymap-set m "f" #'stax-pick-anywhere)
     (keymap-set m "[" #'stax-dashboard-move-up)
@@ -892,7 +891,7 @@ or nil."
     (keymap-set m "," stax-plan-command-map)
     (keymap-set m ";" #'stax-toggle-dashboard)
     (keymap-set m "?" #'stax-dispatch)
-    (keymap-set m "M-x" #'stax-execute-extended-command)
+    (keymap-set m "x" #'stax-execute-extended-command)
     m)
   "Keymap for `stax-dashboard-mode'.")
 

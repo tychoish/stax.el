@@ -30,7 +30,7 @@
   (should (eq (keymap-lookup stax-global-mode-map "C-c ; t") #'stax-enqueue-entry-asq))
   (should (eq (keymap-lookup stax-global-mode-map "C-c ; w") #'stax-run-entry-workflow))
   (should (eq (keymap-lookup stax-global-mode-map "C-c ; ?") #'stax-dispatch))
-  (should (eq (keymap-lookup stax-global-mode-map "C-c ; M-x") #'stax-execute-extended-command))
+  (should (eq (keymap-lookup stax-global-mode-map "C-c ; x") #'stax-execute-extended-command))
   ;; No capital-letter bindings directly beneath `stax' or `stax-plan' maps.
   (dolist (spec `((stax-command-map . ,stax-command-map)
                   (stax-plan-command-map . ,stax-plan-command-map)

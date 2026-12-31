@@ -232,7 +232,7 @@
             (should (= (length keys) (length (seq-uniq keys))))
             (should (member "l" keys))
             (should (member "o" keys))
-            (should (member "M-x" keys))
+            (should (member "x" keys))
             (should (member ";" keys))
             (should (member "," keys))
             (should-not (seq-some (lambda (k)
@@ -309,15 +309,37 @@
             (should (local-variable-p 'mode-line-format))
             (should (null mode-line-format))))))))
 
+(defun stax-test--transient-pairs (node)
+  "Collect `(KEY . COMMAND)' pairs from a transient layout NODE."
+  (cond
+   ((vectorp node)
+    (seq-mapcat #'stax-test--transient-pairs (append node nil)))
+   ((and (consp node) (eq (car node) 'transient-suffix))
+    (list (cons (plist-get (cdr node) :key)
+                (plist-get (cdr node) :command))))
+   ((and (consp node)
+         (or (null (car node)) (integerp (car node)))
+         (consp (cdr node))
+         (eq (cadr node) 'transient-suffix))
+    (let ((props (if (and (consp (cddr node)) (listp (caddr node)))
+                     (caddr node)
+                   (cddr node))))
+      (list (cons (plist-get props :key)
+                  (plist-get props :command)))))
+   ((proper-list-p node)
+    (seq-mapcat #'stax-test--transient-pairs node))
+   (t nil)))
+
 (ert-deftest stax-ui/extended-command-and-focus-dashboard ()
   "Verify ACR extended command dispatch and default keyboard reachability."
   (stax-test-with-env
     (should-not (default-value 'stax-dashboard-no-other-window))
     (should (eq (symbol-function 'execute-extended-stax-command)
                 'stax-execute-extended-command))
-    (should (eq (keymap-lookup stax-dashboard-mode-map "M-x")
+    (should (eq (keymap-lookup stax-dashboard-mode-map "x")
                 #'stax-execute-extended-command))
-    ;; Every command in global/plan keymaps is represented in the ACR catalog.
+    ;; Guardrail: every command in global/plan keymaps is represented in the
+    ;; ACR catalog, and transient dispatch menus mirror their command maps.
     (let ((catalog-cmds (seq-map #'cadr stax-ui--extended-commands)))
       (dolist (map (list stax-command-map stax-plan-command-map))
         (map-keymap
@@ -326,6 +348,24 @@
                       (not (eq def 'stax-execute-extended-command)))
              (should (memq def catalog-cmds))))
          map)))
+    (should (eq (keymap-lookup stax-dashboard-mode-map "i")
+                #'stax-dashboard-annotate))
+    (should (eq (keymap-lookup stax-dashboard-mode-map "t")
+                #'stax-dashboard-enqueue-asq))
+    (dolist (spec `((stax-dispatch . ,stax-command-map)
+                    (stax-plan-dispatch . ,stax-plan-command-map)))
+      (let* ((pairs (stax-test--transient-pairs
+                     (get (car spec) 'transient--layout)))
+             (keys (seq-map #'car pairs)))
+        (should (= (length keys) (length (seq-uniq keys))))
+        (should-not (seq-some (lambda (k)
+                                (and (stringp k) (= (length k) 1)
+                                     (>= (aref k 0) ?A) (<= (aref k 0) ?Z)))
+                              keys))
+        (dolist (pair pairs)
+          (let ((map-def (keymap-lookup (cdr spec) (car pair))))
+            (when (symbolp map-def)
+              (should (eq (cdr pair) map-def)))))))
     (let ((called nil))
       (cl-letf (((symbol-function 'annotated-completing-read)
                  (lambda (table &rest _args)
