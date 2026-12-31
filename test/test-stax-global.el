@@ -23,13 +23,23 @@
   (should (eq (keymap-lookup stax-global-mode-map "C-c ; a") #'stax-add-current))
   (should (eq (keymap-lookup stax-global-mode-map "C-c ; v") #'stax-pick))
   (should (eq (keymap-lookup stax-global-mode-map "C-c ; f") #'stax-pick-anywhere))
-  (should (eq (eq (keymap-lookup stax-global-mode-map "C-c ; .") #'stax-dashboard) t))
+  (should (eq (keymap-lookup stax-global-mode-map "C-c ; .") #'stax-dashboard))
+  (should (eq (keymap-lookup stax-global-mode-map "C-c ; o") #'stax-focus-dashboard))
+  (should (eq (keymap-lookup stax-global-mode-map "C-c ; l") #'stax-dashboard-toggle-side))
+  (should (eq (keymap-lookup stax-global-mode-map "C-c ; z") #'stax-snooze))
+  (should (eq (keymap-lookup stax-global-mode-map "C-c ; t") #'stax-enqueue-entry-asq))
+  (should (eq (keymap-lookup stax-global-mode-map "C-c ; w") #'stax-run-entry-workflow))
   (should (eq (keymap-lookup stax-global-mode-map "C-c ; ?") #'stax-dispatch))
-  ;; No capital-letter bindings directly beneath `C-c ;'.
-  (map-keymap (lambda (event _def)
-                (when (and (characterp event) (>= event ?A) (<= event ?Z))
-                  (ert-fail (format "Unexpected capital binding %c in stax-command-map" event))))
-              stax-command-map))
+  (should (eq (keymap-lookup stax-global-mode-map "C-c ; M-x") #'stax-execute-extended-command))
+  ;; No capital-letter bindings directly beneath `stax' or `stax-plan' maps.
+  (dolist (spec `((stax-command-map . ,stax-command-map)
+                  (stax-plan-command-map . ,stax-plan-command-map)
+                  (stax-dashboard-mode-map . ,stax-dashboard-mode-map)))
+    (map-keymap (lambda (event _def)
+                  (when (and (characterp event) (>= event ?A) (<= event ?Z))
+                    (ert-fail (format "Unexpected capital binding %c in %s"
+                                      event (car spec)))))
+                (cdr spec))))
 
 (ert-deftest stax-global/deferred-activation-and-teardown ()
   "Verify deferred trigger setup, command activation, and clean disable."

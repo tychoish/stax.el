@@ -44,6 +44,8 @@
 (autoload 'stax-complete-current "stax" nil t)
 (autoload 'stax-drop-current "stax" nil t)
 (autoload 'stax-dashboard "stax" nil t)
+(autoload 'stax-focus-dashboard "stax-ui" nil t)
+(autoload 'stax-execute-extended-command "stax-ui" nil t)
 (autoload 'stax-select-stack "stax" nil t)
 (autoload 'stax-create-stack "stax" nil t)
 (autoload 'stax-annotate "stax" nil t)
@@ -55,6 +57,7 @@
 (autoload 'stax-export "stax" nil t)
 (autoload 'stax-export-capture "stax-export" nil t)
 (autoload 'stax-export-hitl-plan "stax-export" nil t)
+(autoload 'stax-dashboard-toggle-side "stax-ui" nil t)
 (autoload 'stax-dispatch "stax-ui" nil t)
 (autoload 'stax-mode "stax" nil t)
 (autoload 'stax-mcp-register "stax-mcp" nil t)
@@ -136,7 +139,13 @@ when disabled."
   "x" #'stax-remove
   "e" #'stax-export-capture
   "h" #'stax-export-hitl-plan
-  "m" #'stax-mode)
+  "l" #'stax-dashboard-toggle-side
+  "o" #'stax-focus-dashboard
+  "t" #'stax-enqueue-entry-asq
+  "w" #'stax-run-entry-workflow
+  "z" #'stax-snooze
+  "m" #'stax-mode
+  "M-x" #'stax-execute-extended-command)
 
 ;;;###autoload
 (defvar-keymap stax-global-mode-map
@@ -153,6 +162,9 @@ when disabled."
     stax-pick
     stax-pick-anywhere
     stax-dashboard
+    stax-focus-dashboard
+    stax-dashboard-toggle-side
+    stax-execute-extended-command
     stax-select-stack
     stax-create-stack
     stax-annotate

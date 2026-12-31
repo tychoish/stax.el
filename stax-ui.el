@@ -113,9 +113,10 @@ Falls back to plain ASCII markers when nil or on non-UTF-8 terminals."
   :type 'boolean
   :group 'stax)
 
-(defcustom stax-dashboard-no-other-window t
+(defcustom stax-dashboard-no-other-window nil
   "When non-nil, mark the `*stax*' side window with `no-other-window'.
-This makes `other-window' skip the dashboard pane."
+This makes `other-window' skip the dashboard pane.  Defaults to nil so
+keyboard window navigation can reach `*stax*' without a mouse."
   :type 'boolean
   :group 'stax)
 
@@ -763,11 +764,76 @@ or nil."
   (interactive)
   (stax-dashboard-set-side (if (eq stax-dashboard-side 'left) 'right 'left)))
 
+(defconst stax-ui--extended-commands
+  '(("add-current" stax-add-current "Add current buffer to active stack")
+    ("annotate" stax-annotate "Edit annotation on an entry")
+    ("complete-current" stax-complete-current "Mark current entry done")
+    ("configure-reminder" stax-configure-reminder "Configure entry reminder")
+    ("create-stack" stax-create-stack "Create a child stack")
+    ("dashboard" stax-dashboard "Open the stax dashboard")
+    ("dashboard-toggle-side" stax-dashboard-toggle-side "Flip dashboard side")
+    ("dispatch" stax-dispatch "Open stax transient menu")
+    ("drop-current" stax-drop-current "Remove current entry from stack")
+    ("enqueue-entry-asq" stax-enqueue-entry-asq "Send entry to ASQ queue")
+    ("export-capture" stax-export-capture "Export stack via Org capture")
+    ("export-hitl-plan" stax-export-hitl-plan "Export stack as HITL plan")
+    ("focus-dashboard" stax-focus-dashboard "Show and select dashboard")
+    ("mode" stax-mode "Toggle stax-mode")
+    ("next" stax-next "Visit next open entry in stack")
+    ("pick" stax-pick "Pick an entry in current stack")
+    ("pick-anywhere" stax-pick-anywhere "Pick an entry across stacks")
+    ("plan-check-commit-policy" stax-plan-check-commit-policy-command "Check git commit policy")
+    ("plan-dispatch" stax-plan-dispatch "Open plan transient menu")
+    ("plan-park-for-review" stax-plan-park-for-review "Park plan for review")
+    ("plan-revise" stax-plan-revise "Queue plan revision via ASQ")
+    ("plan-signoff" stax-plan-signoff "Sign off plan via HITL")
+    ("plan-start" stax-plan-start "Start approved plan")
+    ("plan-submit-review" stax-plan-submit-review "Submit diff review")
+    ("prev" stax-prev "Visit previous open entry in stack")
+    ("remove" stax-remove "Remove an entry from its stack")
+    ("run-entry-workflow" stax-run-entry-workflow "Run workflow for entry")
+    ("select-stack" stax-select-stack "Select active stack")
+    ("snooze" stax-snooze "Snooze reminders on an entry")
+    ("toggle-dashboard" stax-toggle-dashboard "Show or hide dashboard"))
+  "ACR command catalog for `stax-execute-extended-command'.")
+
+;;;###autoload
+(defun stax-focus-dashboard ()
+  "Display `*stax*' if hidden and select its window for keyboard navigation."
+  (interactive)
+  (let ((win (stax-ui-show-dashboard)))
+    (when (window-live-p win)
+      (select-window win))
+    win))
+
+;;;###autoload
+(defun stax-execute-extended-command ()
+  "Pick and run a `stax' command using `annotated-completing-read'."
+  (interactive)
+  (let* ((table (seq-map (lambda (entry)
+                           (pcase-let ((`(,name ,_cmd ,desc) entry))
+                             (cons name desc)))
+                         stax-ui--extended-commands))
+         (choice (annotated-completing-read
+                  table
+                  :prompt "stax M-x: "
+                  :require-match t
+                  :category 'command
+                  :or-nil t))
+         (cmd (when choice
+                (cadr (assoc choice stax-ui--extended-commands)))))
+    (when cmd
+      (call-interactively cmd))))
+
+;;;###autoload
+(defalias 'execute-extended-stax-command #'stax-execute-extended-command)
+
 ;;;###autoload
 (transient-define-prefix stax-dispatch ()
   "Dispatch menu for stax stacks, entries, reminders, and exports."
   [["Stacks & Navigation"
     (";" "Toggle dashboard" stax-toggle-dashboard)
+    ("o" "Focus dashboard" stax-focus-dashboard)
     ("a" "Add current buffer" stax-add-current)
     ("]" "Next entry" stax-next)
     ("[" "Previous entry" stax-prev)
@@ -790,7 +856,8 @@ or nil."
     ("h" "Export HITL plan" stax-export-hitl-plan)
     ("t" "Send to ASQ queue" stax-enqueue-entry-asq)
     ("w" "Run agent workflow" stax-run-entry-workflow)
-    ("m" "Toggle stax-mode" stax-mode)]])
+    ("m" "Toggle stax-mode" stax-mode)
+    ("M-x" "Extended command" stax-execute-extended-command)]])
 
 (defvar stax-dashboard-mode-map
   (let ((m (make-sparse-keymap)))
@@ -825,6 +892,7 @@ or nil."
     (keymap-set m "," stax-plan-command-map)
     (keymap-set m ";" #'stax-toggle-dashboard)
     (keymap-set m "?" #'stax-dispatch)
+    (keymap-set m "M-x" #'stax-execute-extended-command)
     m)
   "Keymap for `stax-dashboard-mode'.")
 

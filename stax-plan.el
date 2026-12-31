@@ -859,6 +859,11 @@ PROFILE]'."
   "Mark PLAN-FILE `in-review' and park it on the stream-routed stack.
 REPO-ROOT records the repository directory; RANGE defaults to
 \"HEAD~1..HEAD\"."
+  (interactive
+   (let ((file (stax-plan--resolve-plan-file))
+         (dir (read-directory-name "Repository root: " default-directory nil t))
+         (rng (read-string "Diff range (default HEAD~1..HEAD): ")))
+     (list file dir (unless (string-empty-p (string-trim rng)) rng))))
   (let* ((abs-file (expand-file-name plan-file))
          (abs-repo (expand-file-name repo-root))
          (eff-range (if (and (stringp range) (not (string-empty-p (string-trim range))))
@@ -1148,7 +1153,8 @@ Returns `(:ok BOOL :branch BRANCH :linked-worktree BOOL :remote URL ...)'."
   [["Review Gate & Execution"
     ("s" "Sign off plan" stax-plan-signoff)
     ("r" "Revise plan via ASQ" stax-plan-revise)
-    ("g" "Start approved plan" stax-plan-start)]
+    ("g" "Start approved plan" stax-plan-start)
+    ("p" "Park plan for review" stax-plan-park-for-review)]
    ["Diff Review & Policy"
     ("v" "Submit diff review" stax-plan-submit-review)
     ("c" "Check commit policy" stax-plan-check-commit-policy-command)]])

@@ -121,7 +121,7 @@ configured completion adapters without the global keymap wrapper.
         stax-dashboard-side 'right
         stax-dashboard-window-width 44
         stax-dashboard-hide-mode-line t
-        stax-dashboard-no-other-window t
+        stax-dashboard-no-other-window nil
         stax-dashboard-auto-hide-delay 10
         stax-reminder-poll-interval 60
         stax-reminder-min-repeat-interval 900
@@ -176,9 +176,10 @@ configured completion adapters without the global keymap wrapper.
 - ~stax-dashboard-hide-mode-line~: When non-nil (default), hide
   ~mode-line-format~ in the =*stax*= dashboard buffer.
 
-- ~stax-dashboard-no-other-window~: When non-nil (default), mark the
-  =*stax*= side window with ~no-other-window~ so ~other-window~ (=C-x o=)
-  skips it.
+- ~stax-dashboard-no-other-window~: When non-nil (default =nil=), mark
+  the =*stax*= side window with ~no-other-window~ so ~other-window~
+  (=C-x o=) skips it.  Defaults to =nil= so keyboard window navigation
+  can reach =*stax*= without a mouse.
 
 - ~stax-dashboard-auto-hide-delay~: Seconds (default ~10~; ~nil~
   disables) before an unselected =*stax*= dashboard window hides itself.
