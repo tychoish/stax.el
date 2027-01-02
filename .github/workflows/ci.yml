@@ -38,12 +38,6 @@ jobs:
           linters: "byte-compile checkdoc package-lint relint"
           required-linters: "byte-compile checkdoc package-lint"
 
-      - name: Run ERT Tests
-        uses: tychoish/elisp-ci@main
-        with:
-          elpaish: true
-          cache: "true"
-
       - name: Measure Code Coverage
         uses: tychoish/elisp-ci/coverage@main
         with:
